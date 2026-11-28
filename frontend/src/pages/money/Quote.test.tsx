@@ -241,6 +241,26 @@ describe("the quote page", () => {
     expect(alert.textContent).toBe("Only a draft can be changed.");
   });
 
+  it("shows the value lock on an accept and leaves the quote sent", async () => {
+    vi.mocked(api.quotes.get).mockResolvedValue(detail({ status: "sent" }));
+    vi.mocked(api.quotes.accept).mockRejectedValue(
+      new Error(
+        "This deal has an invoice that isn't void, so its value can't be changed.",
+      ),
+    );
+    renderQuote();
+    await screen.findByRole("heading", { name: "QT-0001" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(
+      "This deal has an invoice that isn't void, so its value can't be changed.",
+    );
+    expect(buttonNames()).toContain("Accept");
+    expect(screen.queryByText("Accepted")).toBeNull();
+  });
+
   it("downloads the PDF named for the quote", async () => {
     vi.mocked(api.quotes.get).mockResolvedValue(detail({ status: "sent" }));
     vi.mocked(api.quotes.pdf).mockResolvedValue(new Blob(["%PDF"]));

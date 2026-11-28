@@ -40,9 +40,11 @@ function initialFormState(
     billNumber: bill?.bill_number ?? "",
     billDate: bill?.bill_date ?? isoToday(),
     dueDate: bill?.due_date ?? isoAddDays(isoToday(), 30),
-    // A stored due date stands until changed by hand; a new bill's due date
-    // keeps following the bill date until the user edits it.
-    dueEdited: Boolean(bill),
+    // The due date follows the bill date until it is changed by hand. A
+    // stored due date that is the bill date's 30 days out still follows it;
+    // one set to anything else was set by hand and stands.
+    dueEdited:
+      bill !== undefined && bill.due_date !== isoAddDays(bill.bill_date, 30),
     amountText: initialMoney(bill?.amount_cents),
     taxText: initialMoney(bill?.tax_cents),
     category: bill?.category ?? "Software",

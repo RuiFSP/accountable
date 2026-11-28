@@ -5,9 +5,9 @@ from threading import Barrier, Thread
 
 import pytest
 from app import db, seed, tax
+from app.holds import VALUE_HELD
 from app.main import app as local_app
 from app.routes import invoices as invoices_route
-from app.routes.deals import VALUE_HELD
 from app.routes.invoices import (
     ALREADY_HAS,
     HAS_PAYMENTS,
