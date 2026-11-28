@@ -24,6 +24,7 @@ import InvoicePreview, {
   type InvoiceSheet,
 } from "../../components/InvoicePreview";
 import Modal from "../../components/Modal";
+import RecordAttribution from "../../components/RecordAttribution";
 import StatusBadge from "../../components/StatusBadge";
 import { formatDate, isoToday } from "../../lib/dates";
 import {
@@ -530,6 +531,15 @@ export default function InvoicePage() {
         invoice={invoice}
         onDelete={(payment) => ask({ action: "payment", payment })}
       />
+
+      <section className="panel">
+        <dl className="detail-grid">
+          <RecordAttribution
+            createdBy={invoice.created_by}
+            updatedBy={invoice.updated_by}
+          />
+        </dl>
+      </section>
 
       {editing && settings && products ? (
         <InvoiceForm

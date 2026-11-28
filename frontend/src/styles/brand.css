@@ -307,6 +307,10 @@ a {
   font-family: var(--font-mono);
 }
 
+.nowrap {
+  white-space: nowrap;
+}
+
 /* Controls */
 
 .btn {
@@ -533,6 +537,7 @@ textarea:focus-visible {
   justify-content: flex-end;
   gap: 12px;
   font-size: 13.5px;
+  white-space: nowrap;
 }
 
 .table-empty {
@@ -558,10 +563,11 @@ textarea:focus-visible {
   border-radius: 999px;
   font-size: 12.5px;
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .badge-lead,
-.badge-New {
+.badge-Negotiation {
   background: var(--tint-cerulean);
 }
 
@@ -575,13 +581,19 @@ textarea:focus-visible {
 }
 
 .badge-customer,
-.badge-Negotiation,
 .badge-Won {
   background: var(--tint-sea-green);
 }
 
 .badge-Lost {
   background: var(--tint-raspberry);
+}
+
+/* New is the quiet stage of nothing yet (look-and-feel decision 29), the way
+   Draft and Void are quiet on the page color. */
+.badge-New {
+  background: var(--color-page);
+  color: var(--color-ink);
 }
 
 .badge-active {
@@ -647,93 +659,109 @@ textarea:focus-visible {
 }
 
 /* The quote document: the customer's paper, white in both themes, Midnight
-   ink and a Sea Green accent (docs/specs/quotes.md decision 4). */
+   ink and a Sea Green accent (docs/specs/quotes.md decision 4), on the same
+   letter-sized sheet the invoice preview uses (look-and-feel decision 20): the
+   type is sized in em off a cqw base, so the sheet scales with its column and
+   shows what the PDF prints. */
+
+.quote-document-frame {
+  max-width: 720px;
+  margin: 18px 0;
+}
 
 .quote-document {
+  position: relative;
+  width: 100%;
+  /* Letter-ratio for a short quote, and taller when the lines need it, so the
+     preview never hides a line the PDF prints. */
+  min-height: 129.4cqw;
+  box-sizing: border-box;
+  padding: 8%;
   background: var(--color-document-paper);
   color: var(--color-document-ink);
-  border-radius: var(--radius-panel);
+  font-family: var(--font-sans);
+  font-size: 1.55cqw;
   box-shadow: var(--shadow-soft);
-  padding: 26px 30px;
 }
 
 .quote-document-title {
   margin: 0;
   font-family: var(--font-serif);
-  font-size: 30px;
+  font-size: 2em;
   font-weight: 400;
 }
 
 .quote-document-rule {
-  height: 3px;
-  border-radius: 2px;
+  height: 0.15em;
+  border-radius: 0.08em;
   background: var(--color-document-accent);
-  margin: 8px 0 18px;
+  margin: 0.35em 0 1.1em;
 }
 
 .quote-document-parties {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 16px;
-  margin-bottom: 18px;
+  gap: 1em;
+  margin-bottom: 1.2em;
 }
 
 .quote-document-party p {
-  margin: 0 0 3px;
-  font-size: 12.5px;
+  margin: 0 0 0.25em;
+  font-size: 0.95em;
+  line-height: 1.5;
 }
 
 .quote-document-label {
-  font-size: 11px;
+  font-size: 0.78em;
   font-weight: 600;
   letter-spacing: 0.07em;
   text-transform: uppercase;
 }
 
 .quote-document-name {
-  font-size: 14px;
+  font-size: 1.15em;
   font-weight: 600;
 }
 
 .quote-document-meta {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
-  margin: 0 0 18px;
+  gap: 1em;
+  margin: 0 0 1.4em;
 }
 
 .quote-document-meta dt {
-  font-size: 11px;
+  font-size: 0.78em;
   font-weight: 600;
   letter-spacing: 0.07em;
   text-transform: uppercase;
-  margin-bottom: 2px;
+  margin-bottom: 0.2em;
 }
 
 .quote-document-meta dd {
   margin: 0;
-  font-size: 13.5px;
+  font-size: 1.05em;
 }
 
 .quote-document-lines {
   width: 100%;
   border-collapse: collapse;
-  margin-bottom: 16px;
+  margin-bottom: 1.2em;
 }
 
 .quote-document-lines th {
-  padding: 0 8px 8px;
+  padding: 0 0.6em 0.55em;
   text-align: left;
-  font-size: 11px;
+  font-size: 0.82em;
   font-weight: 600;
   letter-spacing: 0.07em;
   text-transform: uppercase;
-  border-bottom: 2px solid var(--color-document-accent);
+  border-bottom: 0.12em solid var(--color-document-accent);
 }
 
 .quote-document-lines td {
-  padding: 9px 8px;
-  font-size: 13px;
+  padding: 0.75em 0.6em;
+  font-size: 0.95em;
   vertical-align: top;
 }
 
@@ -744,16 +772,16 @@ textarea:focus-visible {
 }
 
 .quote-document-totals {
-  width: min(300px, 100%);
+  width: min(19em, 100%);
   margin: 0 0 0 auto;
+  font-size: 0.95em;
 }
 
 .quote-document-totals div {
   display: flex;
   justify-content: space-between;
-  gap: 16px;
-  padding: 3px 0;
-  font-size: 13px;
+  gap: 1em;
+  padding: 0.28em 0;
 }
 
 .quote-document-totals dt,
@@ -762,10 +790,10 @@ textarea:focus-visible {
 }
 
 .quote-document-totals .quote-document-total {
-  border-top: 2px solid var(--color-document-accent);
-  margin-top: 6px;
-  padding-top: 8px;
-  font-size: 15px;
+  border-top: 0.12em solid var(--color-document-accent);
+  margin-top: 0.5em;
+  padding-top: 0.55em;
+  font-size: 1.18em;
   font-weight: 600;
 }
 
@@ -1805,7 +1833,7 @@ textarea:focus-visible {
 
 .signin-panel {
   width: 100%;
-  max-width: 400px;
+  max-width: 430px;
   padding: 32px;
   background: var(--color-panel);
   border-radius: var(--radius-panel);
@@ -1892,12 +1920,20 @@ textarea:focus-visible {
 
 .signin-teammate-name {
   font-weight: 600;
+  white-space: nowrap;
+}
+
+/* The email takes the row's right side only when a name takes its left; a
+   teammate with no name shows the email beside the avatar instead of leaving
+   the name's place empty. */
+.signin-teammate-name + .signin-teammate-email {
+  margin-left: auto;
 }
 
 .signin-teammate-email {
-  margin-left: auto;
   color: var(--color-ink-muted);
   font-size: 13px;
+  white-space: nowrap;
 }
 
 /* Top-bar search: the box, and the results panel it drops. */
@@ -2065,7 +2101,12 @@ textarea:focus-visible {
 
 .sheet-mark {
   position: absolute;
-  inset: 0;
+  /* The sheet's quiet lower-left, clear of the headings, the lines and the
+     totals; the PDF stamps the same place (document_pdf.py's _mark). */
+  top: 95cqw;
+  left: 0;
+  right: 44%;
+  height: 24cqw;
   display: flex;
   align-items: center;
   justify-content: center;
