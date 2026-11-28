@@ -583,6 +583,16 @@ Implementing `docs/changes/cash-flow/intent.md` through the six phases of `docs/
 
 Proof: `npm run check` exits 0 — 1068 tests (400 backend, 538 frontend, 34 script, 96 end-to-end), backend coverage 98.18%, frontend 92.59% statements / 87.76% branches / 92.33% functions / 92.59% lines, gitleaks clean, Prettier/ESLint (the one pre-existing `DataTable.tsx` warning)/ruff/`ty` clean.
 
+## Cash flow ui-check fixes (2026-11-28)
+
+The ui-check agent checked the pages this change adds or changes, signed in: the dashboard's cash flow chart and the Settings pair, light and dark (report and screenshots in `.playwright-mcp/`). Broken findings: none; console clean; the chart's arithmetic checked out against the API and the KPIs line for line (the Nov 30 forecast dot is today's balance + the four aging invoices + the three overdue bills to the cent). Three findings, all fixed:
+
+- **Two raw colours on the chart (spec mismatch).** The hover ring around the active dot was Recharts' default `#fff` and the tooltip cursor `#ccc` — the only marks on the panel outside the tokens. The dot now rings with `var(--color-panel)` around `var(--color-coral)` and the cursor draws with `var(--color-ink-muted)` (look-and-feel decision 28: *in both modes and with no new color*), pinned in `CashFlowChart.test.tsx`'s hover test.
+- **The cash flow tooltip wasn't announced (spec mismatch).** It now carries `role="status" aria-live="assertive"` like the other three charts' tooltips (dashboard decision 24: *the same tooltips the other charts use*), asserted alongside the same test.
+- **The three older charts' tooltips showed raw field names (off-brand).** `revenueCents`, `deals …` and `cents` became `Revenue`, `Deals` and `Received` through the series' `name` — the brand Tone's plain business English. Pinned by a new `Dashboard.test.tsx` test that hovers each chart.
+
+Proof: `npm run check` exits 0 after the fixes — 1069 tests (400 backend, 539 frontend, 34 script, 96 end-to-end), backend coverage 98.18%, frontend 92.73% statements / 87.76% branches / 92.7% functions / 92.73% lines, gitleaks clean, Prettier/ESLint (the one pre-existing `DataTable.tsx` warning)/ruff/`ty` clean.
+
 ## Not started
 
 - The rest of `docs/spec.md`'s Out of scope list: roles and permissions, a phone layout, AI features, integrations, currencies other than US dollars, reports beyond the dashboard, tags and custom fields, changing the pipeline stages, import/export, more than one tax rate, and the other items listed there.

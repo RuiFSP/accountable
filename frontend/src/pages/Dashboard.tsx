@@ -213,6 +213,7 @@ function MoneySection({
                   <Line
                     type="monotone"
                     dataKey="cents"
+                    name="Received"
                     stroke="var(--color-sea-green)"
                     strokeWidth={2.5}
                     dot={{ r: 3, fill: "var(--color-sea-green)" }}
@@ -407,6 +408,7 @@ export default function Dashboard() {
                     <Area
                       type="monotone"
                       dataKey="revenueCents"
+                      name="Revenue"
                       stroke="var(--color-sea-green)"
                       strokeWidth={2.5}
                       fill="var(--color-sea-green)"
@@ -493,12 +495,10 @@ export default function Dashboard() {
                     tick={AXIS_TICK}
                     allowDecimals={false}
                   />
-                  <Tooltip
-                    formatter={(value) => `${value} deals`}
-                    contentStyle={TOOLTIP_STYLE}
-                  />
+                  <Tooltip contentStyle={TOOLTIP_STYLE} />
                   <Bar
                     dataKey="deals"
+                    name="Deals"
                     fill="var(--color-cerulean)"
                     radius={[4, 4, 0, 0]}
                   />

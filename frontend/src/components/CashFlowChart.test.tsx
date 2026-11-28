@@ -236,6 +236,21 @@ describe("CashFlowChart", () => {
     expect(tooltip.textContent).toContain(formatUsd(140_000));
     expect(tooltip.getAttribute("style")).toContain("var(--color-panel)");
     expect(tooltip.getAttribute("style")).toContain("var(--color-ink)");
+    // The same announcement every other chart's tooltip makes (decision 24).
+    expect(tooltip.getAttribute("role")).toBe("status");
+    expect(tooltip.getAttribute("aria-live")).toBe("assertive");
+    // And the cursor and the hovered point wear tokens, not raw colors
+    // (decision 28): Recharts' own defaults are white and grey.
+    const cursor = container.querySelector(".recharts-tooltip-cursor");
+    expect(cursor?.getAttribute("stroke")).toBe("var(--color-ink-muted)");
+    const crosshair = container.querySelectorAll(
+      'circle[stroke="var(--color-panel)"]:not(.forecast-dot)',
+    );
+    expect(crosshair.length).toBeGreaterThan(0);
+    for (const dot of crosshair) {
+      expect(dot.getAttribute("fill")).toBe("var(--color-coral)");
+      expect(dot.getAttribute("stroke")).not.toMatch(/^#/);
+    }
   });
 
   it("opens a forecast month's list from its dot, and nothing from a past month", async () => {

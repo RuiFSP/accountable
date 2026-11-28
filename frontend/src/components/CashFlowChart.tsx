@@ -24,6 +24,15 @@ import Modal from "./Modal";
 
 type ChartRow = CashFlowPoint & { bandCents: number | null };
 
+/** The point the cursor sits on: the coral dot ringed with the panel itself,
+ * in both modes — Recharts' own default rings it in white (decision 28). */
+const CROSSHAIR_DOT = {
+  r: 4,
+  strokeWidth: 2,
+  stroke: "var(--color-panel)",
+  fill: "var(--color-coral)",
+};
+
 interface TooltipProps {
   active?: boolean;
   label?: string | number;
@@ -46,7 +55,12 @@ function CashFlowTooltip({ active, label, payload }: TooltipProps) {
     ["Likely deals", row.bandCents],
   ];
   return (
-    <div className="recharts-default-tooltip" style={TOOLTIP_STYLE}>
+    <div
+      className="recharts-default-tooltip"
+      role="status"
+      aria-live="assertive"
+      style={TOOLTIP_STYLE}
+    >
       <p className="recharts-tooltip-label">{label}</p>
       {figures.map(([name, cents]) =>
         cents === null ? null : (
@@ -293,7 +307,15 @@ export default function CashFlowChart({ cashFlow }: { cashFlow: CashFlow }) {
                 formatUsdCompact(Number(value))
               }
             />
-            <Tooltip content={<CashFlowTooltip />} />
+            {/* The cursor and the hover dot wear tokens like every other
+                mark (look-and-feel decision 28), not Recharts' defaults. */}
+            <Tooltip
+              content={<CashFlowTooltip />}
+              cursor={{
+                stroke: "var(--color-ink-muted)",
+                strokeDasharray: "3 3",
+              }}
+            />
             <Bar
               dataKey="moneyInCents"
               name="Money in"
@@ -334,6 +356,7 @@ export default function CashFlowChart({ cashFlow }: { cashFlow: CashFlow }) {
               stroke="var(--color-coral)"
               strokeWidth={2.5}
               dot={{ r: 3, fill: "var(--color-coral)" }}
+              activeDot={CROSSHAIR_DOT}
               isAnimationActive={false}
             />
             {hasForecast ? (
@@ -344,6 +367,7 @@ export default function CashFlowChart({ cashFlow }: { cashFlow: CashFlow }) {
                 strokeWidth={2.5}
                 strokeDasharray="6 4"
                 dot={forecastDot}
+                activeDot={CROSSHAIR_DOT}
                 isAnimationActive={false}
               />
             ) : null}

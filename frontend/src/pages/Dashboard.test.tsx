@@ -491,6 +491,31 @@ describe("Dashboard page", () => {
     expect(within(funnel).getByText("$5,000")).toBeTruthy();
   });
 
+  it("names every chart's series in plain words on hover", async () => {
+    renderDashboard();
+    await screen.findByRole("heading", { name: "Revenue won per month" });
+
+    const charts: [HTMLElement, string, string][] = [
+      [panelSection("Revenue won per month"), "Revenue", "revenueCents"],
+      [panelSection("Deals won per month"), "Deals", "deals"],
+      [panelSection("Payments received"), "Received", "cents"],
+    ];
+    for (const [panel, plain, dataKey] of charts) {
+      const wrapper = panel.querySelector(".recharts-wrapper") as Element;
+      expect(wrapper, dataKey).toBeTruthy();
+      fireEvent.mouseMove(wrapper, { clientX: 200, clientY: 160 });
+      // The tooltip reads like the rest of the page: no raw field names.
+      await waitFor(() =>
+        expect(
+          wrapper.querySelector(".recharts-default-tooltip")?.textContent ?? "",
+        ).toContain(plain),
+      );
+      const text =
+        wrapper.querySelector(".recharts-default-tooltip")?.textContent ?? "";
+      expect(text, dataKey).not.toContain(dataKey);
+    }
+  });
+
   it("shows the Money section's two figures from the payload", async () => {
     renderDashboard();
 
