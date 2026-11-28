@@ -28,12 +28,14 @@ stage colours, which the spec left to the brand's ordering.
    invoice in light and dark.
 6. **Sign-in name wrap** — a slightly wider sign-in panel and no-wrapping names
    and emails in the teammate rows.
-7. **Stage colours** — `STAGE_META` and the stage badge tones follow the brand's
-   order: New Sea Green, Qualified Marigold, Proposal Coral, Negotiation
-   Cerulean. Won and Lost keep the outcome tones Sea Green and Raspberry, the
-   tones the Won and Lost badges and the funnel chips already use; contact
-   statuses keep their own tones. `look-and-feel.md` gets the decision that pins
-   this, the way decision 21 pins the bill categories. A test pins the order.
+7. **Stage colours** — `STAGE_META` and the stage badge tones give no two
+   stages one color: New takes the quiet ink-muted tone of nothing yet, the
+   way Draft and Void are quiet on the page color and Other is quiet among the
+   bill categories, then the brand's order runs Marigold to Qualified, Coral
+   to Proposal, Cerulean to Negotiation and Sea Green to Won — the tone Won's
+   badge carries everywhere — with Raspberry on Lost. `look-and-feel.md` gets
+   the decision that pins this, the way decision 21 pins the bill categories.
+   A test pins the mapping.
 
 Checks: `npm run check`, then the pages in the browser in both themes.
 

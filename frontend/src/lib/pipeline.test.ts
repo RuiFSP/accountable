@@ -169,8 +169,8 @@ describe("applyMove", () => {
 });
 
 describe("the stage colours", () => {
-  it("run the brand's order, with Won and Lost on their outcome tones", () => {
-    expect(STAGE_META.New.color).toBe("var(--color-sea-green)");
+  it("give no two stages one colour, in the brand's order", () => {
+    expect(STAGE_META.New.color).toBe("var(--color-ink-muted)");
     expect(STAGE_META.Qualified.color).toBe("var(--color-marigold)");
     expect(STAGE_META.Proposal.color).toBe("var(--color-coral)");
     expect(STAGE_META.Negotiation.color).toBe("var(--color-cerulean)");

@@ -580,11 +580,6 @@ textarea:focus-visible {
   background: var(--tint-coral);
 }
 
-/* The stages that sit side by side run the brand's order (look-and-feel
-   decision 29): New Sea Green, then Marigold, Coral and Cerulean. Won and Lost
-   are outcomes rather than steps in that series and keep the tones their
-   badges carry everywhere. */
-.badge-New,
 .badge-customer,
 .badge-Won {
   background: var(--tint-sea-green);
@@ -592,6 +587,13 @@ textarea:focus-visible {
 
 .badge-Lost {
   background: var(--tint-raspberry);
+}
+
+/* New is the quiet stage of nothing yet (look-and-feel decision 29), the way
+   Draft and Void are quiet on the page color. */
+.badge-New {
+  background: var(--color-page);
+  color: var(--color-ink);
 }
 
 .badge-active {
