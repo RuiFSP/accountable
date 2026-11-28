@@ -531,11 +531,13 @@ def test_the_quote_pdf_shows_the_company_the_customer_the_number_and_the_dates(c
 
     words = _words(client, f"/api/quotes/{quote['id']}/pdf")
 
-    assert words.startswith("Quote")
-    assert "FromBrightloop" in words
+    # The invoice designs open with the letterhead — the business's details,
+    # then the Quote title, then the customer the To block names.
+    assert words.startswith("Brightloop")
     assert "1 Brightloop Plaza, Floor 12, New York, NY 10004" in words
     assert "hello@brightloop.example" in words
     assert "+1 555 0100" in words
+    assert "QuoteTo" in words
     assert "ToNorthwind Traders" in words
     assert "Ana Silva" in words
     assert "Quote numberQT-0001" in words

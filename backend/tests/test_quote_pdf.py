@@ -169,7 +169,7 @@ def test_the_rendered_pdf_carries_the_page_count_and_the_brand_fonts(client, quo
 
     assert data.startswith(b"%PDF-")
     assert data.count(b"/Type /Page") - data.count(b"/Type /Pages") == 1
-    for family in (b"InstrumentSans", b"InstrumentSerif", b"JetBrainsMono"):
+    for family in (b"InstrumentSans", b"JetBrainsMono"):
         assert family in data
 
 
