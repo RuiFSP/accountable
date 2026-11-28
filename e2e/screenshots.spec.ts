@@ -23,15 +23,17 @@ test.beforeEach(async ({ page }) => {
 /** Fonts loaded and the dashboard's chart animations finished. */
 async function settleDashboard(page: Page): Promise<void> {
   await page.locator(".kpi-grid .kpi").first().waitFor();
-  for (const heading of [
-    "Revenue won per month",
-    "Deals won per month",
-    "Payments received",
-  ]) {
+  for (const heading of ["Revenue won per month", "Deals won per month"]) {
     await expect(
       page.locator(".panel").filter({ hasText: heading }).locator("svg"),
     ).toBeVisible();
   }
+  await expect(
+    page
+      .locator(".money-block")
+      .filter({ hasText: "Payments received" })
+      .locator("svg"),
+  ).toBeVisible();
   await expect(
     page.locator(".recharts-cartesian-axis-tick-value").first(),
   ).toBeVisible();

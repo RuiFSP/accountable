@@ -4,6 +4,7 @@ from datetime import date, timedelta
 
 import pytest
 from app import auth, db, seed
+from app.holds import VALUE_HELD
 from sqlalchemy import create_engine, select
 
 ALEX = auth.TEAMMATES[0]["email"]
@@ -591,6 +592,75 @@ def test_a_second_accept_is_refused_while_the_first_stands(client):
     assert refused.status_code == 400
     assert refused.json() == {"detail": DEAL_ALREADY_ACCEPTED}
     assert client.get(f"/api/quotes/{second['id']}").json()["status"] == "sent"
+
+
+def _sent_quote_for(client, deal_id: int, product: dict) -> dict:
+    quote = _created(client, deal_id, [_line(product, 1)])
+    assert client.post(f"/api/quotes/{quote['id']}/send").status_code == 200
+    return quote
+
+
+def _win_and_invoice(client, deal_id: int) -> dict:
+    """The deal won with a draft invoice whose lines carry its whole value."""
+    moved = client.post(
+        f"/api/deals/{deal_id}/stage", json={"stage": "Won", "position": 0}
+    )
+    assert moved.status_code == 200, moved.text
+    invoice = client.post("/api/invoices", json={"deal_id": deal_id})
+    assert invoice.status_code == 201, invoice.text
+    return invoice.json()
+
+
+def _stage_entries(client, deal_id: int) -> list[str]:
+    return [
+        entry["description"]
+        for entry in client.get("/api/activities").json()
+        if entry["deal_id"] == deal_id and entry["type"] == "stage_change"
+    ]
+
+
+def _deal_of(client, deal_id: int) -> dict:
+    return next(row for row in client.get("/api/deals").json() if row["id"] == deal_id)
+
+
+def test_accept_is_refused_while_a_non_void_invoice_holds_the_deal_value(client):
+    org = _organization(client)
+    deal = _deal(client, org["id"], name="Held value deal")
+    product = _product(client, "Held value product", 90_000)
+    quote = _sent_quote_for(client, deal["id"], product)
+    invoice = _win_and_invoice(client, deal["id"])
+
+    refused = client.post(f"/api/quotes/{quote['id']}/accept")
+
+    assert refused.status_code == 409
+    assert refused.json() == {"detail": VALUE_HELD}
+    # Nothing moved: the quote is still sent, the deal still holds the value
+    # its invoice's lines add up to, and the board move never happened.
+    assert client.get(f"/api/quotes/{quote['id']}").json()["status"] == "sent"
+    assert _deal_of(client, deal["id"])["value_cents"] == 100_000
+    assert _stage_entries(client, deal["id"]) == ["Moved from Proposal to Won"]
+
+    # Deleting the draft frees the value, and the same accept then lands.
+    assert client.delete(f"/api/invoices/{invoice['id']}").status_code == 200
+    assert client.post(f"/api/quotes/{quote['id']}/accept").status_code == 200
+    assert client.get(f"/api/quotes/{quote['id']}").json()["status"] == "accepted"
+    assert _deal_of(client, deal["id"])["value_cents"] == 90_000
+
+
+def test_accept_stands_when_the_invoice_holds_a_value_the_quote_would_not_move(
+    client,
+):
+    org = _organization(client)
+    deal = _deal(client, org["id"], name="Exact value deal")
+    product = _product(client, "Exact value product", 100_000)
+    quote = _sent_quote_for(client, deal["id"], product)
+    _win_and_invoice(client, deal["id"])
+
+    accepted = client.post(f"/api/quotes/{quote['id']}/accept")
+
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["status"] == "accepted"
+    assert _deal_of(client, deal["id"])["value_cents"] == 100_000
 
 
 def test_an_expired_quote_can_still_be_accepted_or_declined(client):

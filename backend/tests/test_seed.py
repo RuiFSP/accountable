@@ -2,7 +2,7 @@ from collections import Counter, defaultdict
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
-from app import auth, db, documents, images, invoice_state, seed
+from app import auth, db, documents, images, invoice_state, seed, stats
 from app import months as month_buckets
 from sqlalchemy import create_engine, func, inspect, select
 
@@ -415,35 +415,149 @@ def test_the_sample_quotes_cover_the_open_deals_with_every_state(engine):
     assert {quote["deal_id"] for quote in quotes} >= set(open_deals)
 
 
-def test_an_accepted_quote_rounds_to_its_deals_value(engine):
+RECENT_WIN_DAYS = 92
+"""How far back the sample's last three months reach: the longest three
+calendar months can be, so the same won deals fall inside them whatever day
+the seed runs."""
+
+
+def test_every_recent_win_has_one_accepted_quote_and_one_invoice_with_the_same_lines(
+    engine,
+):
+    """The one story: every won deal of the last three months carries the
+    accepted quote that won it and its invoice, the same lines from the quote
+    to the invoice and one value all the way through."""
     seed.ensure_seeded(engine)
     today = date.today()
-    lines = _lines_of(engine)
+    quotes = _quotes(engine)
+    quote_lines = _lines_of(engine)
     with engine.connect() as conn:
         deals = {
             row["id"]: dict(row) for row in conn.execute(select(db.deals)).mappings()
         }
+        invoices = [dict(row) for row in conn.execute(select(db.invoices)).mappings()]
+        invoice_lines = [
+            dict(row) for row in conn.execute(select(db.invoice_lines)).mappings()
+        ]
 
-    accepted = {
-        quote["deal_id"]: quote
-        for quote in _quotes(engine)
-        if quote["status"] == "accepted"
-    }
-    # Every deal won in the last months carries its accepted quote...
-    recent_wins = [
-        deal
-        for deal in deals.values()
-        if deal["stage"] == "Won" and deal["close_date"] >= today - timedelta(days=92)
-    ]
-    assert recent_wins
-    assert {deal["id"] for deal in recent_wins} <= set(accepted)
+    won = [deal for deal in deals.values() if deal["stage"] == "Won"]
+    edge = today - timedelta(days=RECENT_WIN_DAYS)
+    recent = [deal for deal in won if deal["close_date"] >= edge]
+    older = [deal for deal in won if deal["close_date"] < edge]
+    # The window's edge has a won deal on each side, so the rule is proved at
+    # the boundary as well as inside it.
+    assert recent and older
 
-    # ...and every accepted quote's subtotal before tax rounds to its deal's value.
-    for deal_id, quote in accepted.items():
-        subtotal = sum(
-            line["quantity"] * line["unit_price_cents"] for line in lines[quote["id"]]
+    accepted = [quote for quote in quotes if quote["status"] == "accepted"]
+    # Exactly the last three months' wins, one accepted quote each.
+    assert len(accepted) == len(recent)
+    assert {quote["deal_id"] for quote in accepted} == {deal["id"] for deal in recent}
+
+    accepted_by_deal = {quote["deal_id"]: quote for quote in accepted}
+    invoice_by_deal = {invoice["deal_id"]: invoice for invoice in invoices}
+    lines_by_invoice = defaultdict(list)
+    for line in invoice_lines:
+        lines_by_invoice[line["invoice_id"]].append(line)
+
+    for deal in recent:
+        quote = accepted_by_deal[deal["id"]]
+        invoice = invoice_by_deal[deal["id"]]
+        offered = sorted(quote_lines[quote["id"]], key=lambda row: row["position"])
+        billed = sorted(
+            lines_by_invoice[invoice["id"]], key=lambda row: row["position"]
         )
-        assert ((subtotal + 50) // 100) * 100 == deals[deal_id]["value_cents"]
+        # The quote that won the deal was created before it closed...
+        assert quote["created_at"] <= deal["close_date"]
+        # ...and the invoice bills the same lines: the same products,
+        # quantities and prices, each named after its product...
+        assert [
+            (row["product_id"], row["quantity"], row["unit_price_cents"])
+            for row in offered
+        ] == [
+            (row["product_id"], row["quantity"], row["unit_price_cents"])
+            for row in billed
+        ]
+        assert [row["description"] for row in billed] == [
+            row["product_name"] for row in offered
+        ]
+        # ...and one value all the way through, before tax.
+        subtotal = sum(row["quantity"] * row["unit_price_cents"] for row in offered)
+        assert subtotal == deal["value_cents"] == invoice["subtotal_cents"]
+
+
+def test_the_dashboard_figures_agree_with_each_other(engine):
+    """The dashboard's figures describe the same events: what was won is what
+    was invoiced, month by month and in total; what came in plus what is still
+    owed is what was issued; and every bar adds up to the figure beside it."""
+    seed.ensure_seeded(engine)
+    today = date.today()
+    starts = month_buckets.last_month_starts(today)
+    with engine.connect() as conn:
+        payload = stats.dashboard_payload(conn, today)
+        rows = conn.execute(
+            select(
+                db.invoices.c.status,
+                db.invoices.c.subtotal_cents,
+                db.invoices.c.total_cents,
+                db.deals.c.close_date,
+            ).select_from(
+                db.invoices.join(db.deals, db.invoices.c.deal_id == db.deals.c.id)
+            )
+        ).all()
+        received_cents = conn.execute(
+            select(func.coalesce(func.sum(db.payments.c.amount_cents), 0))
+        ).scalar_one()
+
+    # The won figure shows twice — the KPI and the funnel chip — and both add
+    # up to the monthly bars.
+    won = payload["won"]
+    assert won["total_revenue_cents"] == sum(
+        month["revenue_cents"] for month in won["months"]
+    )
+    assert won["total_revenue_cents"] == payload["funnel"]["won_12m_cents"]
+    assert won["total_deals"] == sum(month["deals"] for month in won["months"])
+    assert won["total_deals"] == payload["funnel"]["won_12m_count"]
+
+    # What was won is what was invoiced, before tax, in every month.
+    invoiced = dict.fromkeys((month["month"] for month in won["months"]), 0)
+    issued_totals = 0
+    for status, subtotal_cents, total_cents, close_date in rows:
+        if close_date >= starts[0]:
+            capped = min(close_date, today)
+            key = f"{capped.year}-{capped.month:02d}"
+            invoiced[key] += subtotal_cents
+        if status == invoice_state.ISSUED:
+            issued_totals += total_cents
+    assert invoiced == {
+        month["month"]: month["revenue_cents"] for month in won["months"]
+    }
+
+    # What came in plus what is still owed is what was issued, the aging bars
+    # add up to what is owed, and the payments chart is every payment.
+    money = payload["money"]
+    aging = {row["bucket"]: row["cents"] for row in money["aging"]}
+    assert money["owed_cents"] == sum(aging.values())
+    assert (
+        money["overdue_cents"] == money["owed_cents"] - aging[invoice_state.NOT_YET_DUE]
+    )
+    assert issued_totals == received_cents + money["owed_cents"]
+    assert sum(month["cents"] for month in money["payments"]) == received_cents
+
+    # The pipeline shows twice — the KPI and the funnel bars — and the
+    # suppliers' three figures add up on the sample.
+    assert payload["pipeline"]["value_cents"] == sum(
+        stage["value_cents"] for stage in payload["funnel"]["stages"]
+    )
+    assert payload["pipeline"]["count"] == sum(
+        stage["count"] for stage in payload["funnel"]["stages"]
+    )
+    payables = payload["payables"]
+    assert payables["unpaid"]["total_cents"] == (
+        payables["overdue"]["total_cents"] + payables["due_soon"]["total_cents"]
+    )
+    assert payables["unpaid"]["count"] == (
+        payables["overdue"]["count"] + payables["due_soon"]["count"]
+    )
 
 
 def test_the_sample_quotes_are_numbered_in_order_with_the_counter_at_the_last(engine):

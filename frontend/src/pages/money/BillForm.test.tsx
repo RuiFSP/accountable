@@ -97,6 +97,35 @@ describe("BillForm", () => {
     expect(valueOf("Due date")).toBe("2026-04-15");
   });
 
+  it("moves an edited bill's due date with its bill date while the stored due date is 30 days out", () => {
+    renderForm(async () => {}, bill);
+
+    expect(valueOf("Bill date")).toBe("2026-06-01");
+    expect(valueOf("Due date")).toBe("2026-07-01");
+
+    fireEvent.change(screen.getByLabelText("Bill date"), {
+      target: { value: "2026-06-10" },
+    });
+    expect(valueOf("Due date")).toBe("2026-07-10");
+  });
+
+  it("keeps an edited bill's due date that was set by hand when the bill date changes", () => {
+    renderForm(async () => {}, { ...bill, due_date: "2026-07-15" });
+
+    fireEvent.change(screen.getByLabelText("Bill date"), {
+      target: { value: "2026-06-10" },
+    });
+    expect(valueOf("Due date")).toBe("2026-07-15");
+
+    fireEvent.change(screen.getByLabelText("Due date"), {
+      target: { value: "2026-07-20" },
+    });
+    fireEvent.change(screen.getByLabelText("Bill date"), {
+      target: { value: "2026-06-20" },
+    });
+    expect(valueOf("Due date")).toBe("2026-07-20");
+  });
+
   it("chooses the supplier from the organizations", () => {
     renderForm(async () => {});
 

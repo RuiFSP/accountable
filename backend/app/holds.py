@@ -1,6 +1,8 @@
 """What holds a deal or an organization: records in another area that point at
 it, such as the quotes on a deal or the bills from a supplier. A held record
-can't be deleted, so a document is never left pointing at nothing.
+can't be deleted, so a document is never left pointing at nothing; while an
+invoice that isn't void points at a deal, its value can't be changed either,
+because that invoice's lines have to keep adding up to it.
 
 Each area says which of its columns hold what, as a Hold. main.py puts every
 area's holds on the app, and the delete routes read them from there, so they
@@ -13,7 +15,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from fastapi import FastAPI, HTTPException
-from sqlalchemy import Column, Connection, Table, select
+from sqlalchemy import Column, Connection, Table, func, select
+
+from app import db
 
 
 @dataclass(frozen=True)
@@ -94,3 +98,25 @@ def _count(count: int, noun: str) -> str:
     if count == 1:
         return f"1 {noun}"
     return f"{count} {noun}s"
+
+
+VALUE_HELD = "This deal has an invoice that isn't void, so its value can't be changed."
+
+
+def refuse_value_change(connection: Connection, deal_id: int) -> None:
+    """Refuse a change to a deal's value while a non-void invoice holds it.
+
+    The held value is what that invoice's lines add up to, so the refusal is
+    the same wherever the change is asked for: a deal's edit or a quote's
+    accept, both with a 409.
+    """
+    held = connection.execute(
+        select(func.count())
+        .select_from(db.invoices)
+        .where(
+            db.invoices.c.deal_id == deal_id,
+            db.invoices.c.status != "void",
+        )
+    ).scalar_one()
+    if held:
+        raise HTTPException(status_code=409, detail=VALUE_HELD)

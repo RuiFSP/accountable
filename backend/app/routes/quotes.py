@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 
 from app import auth, db, documents, quote_pdf, stages, tax
-from app.holds import Hold
+from app.holds import Hold, refuse_value_change
 from app.records import read_or_404, stamp_created, stamp_updated
 
 router = APIRouter(prefix="/api/quotes", tags=["quotes"])
@@ -353,20 +353,22 @@ def accept_quote(quote_id: int, user: str = Depends(auth.current_user)) -> dict:
             raise HTTPException(status_code=400, detail=ONLY_SENT_ANSWER)
         if _accepted_on(connection, quote["deal_id"]) is not None:
             raise HTTPException(status_code=400, detail=DEAL_ALREADY_ACCEPTED)
+        deal = read_or_404(connection, db.deals, quote["deal_id"], "Deal")
+        won_value_cents = _won_value_cents(_subtotal(connection, quote_id))
+        if won_value_cents != deal["value_cents"]:
+            # Accepting sets the deal's value, which a non-void invoice's
+            # lines must keep adding up to: refused before anything is written.
+            refuse_value_change(connection, deal["id"])
         connection.execute(
             db.quotes.update()
             .where(db.quotes.c.id == quote_id)
             .values(status="accepted", updated_by=user)
         )
-        subtotal_cents = _subtotal(connection, quote_id)
         # The board move, exactly as a drag to Won would land it.
-        stages.move(connection, quote["deal_id"], "Won", None, user)
-        deal = read_or_404(connection, db.deals, quote["deal_id"], "Deal")
-        won = stamp_updated(
-            deal, {"value_cents": _won_value_cents(subtotal_cents)}, user
-        )
+        moved = stages.move(connection, quote["deal_id"], "Won", None, user)
+        won = stamp_updated(moved, {"value_cents": won_value_cents}, user)
         connection.execute(
-            db.deals.update().where(db.deals.c.id == deal["id"]).values(**won)
+            db.deals.update().where(db.deals.c.id == moved["id"]).values(**won)
         )
         return _detail(connection, _read_row(connection, quote_id))
 
