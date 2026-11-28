@@ -697,6 +697,14 @@ A UI check of every page in light and dark mode on a fresh copy with the sample 
 
 **Check:** `npm run check` exits 0 — 1102 tests (424 backend, 547 frontend, 34 script, 97 end-to-end), backend coverage 98.07%, frontend 92.73% statements / 87.91% branches / 92.7% functions / 92.73% lines, gitleaks clean, Prettier/ESLint (the one pre-existing `DataTable.tsx` warning)/ruff/`ty` clean.
 
+## Dashboard row fit and the README's showcase (2026-11-28)
+
+The dashboard's chart row stopped short of the page's right edge: it was still a three-column grid from the build's early days, when "Deals won per month" sat in the third column beside the revenue chart and the funnel; the bar chart later moved to its own full-width row below, leaving that column empty. `.dashboard-grid` is now two equal columns — the rhythm the dashboard's other two-column rows already use — so the row fills the width and the funnel's right edge meets the right edge of "Overdue follow-ups" above it. Verified in pixels on the fresh capture: two equal 626px panels filling the row at the 1440 laptop viewport.
+
+The README's showcase images were refreshed from the app itself by a new spec, `e2e/readme-shots.spec.ts`, in the shape of `screenshots.spec.ts`: the sample data reset, the pages settled, a fixed 1440x900 viewport, so the PNGs change only when the visuals do. `assets/dashboard-light.png` and `assets/dashboard-dark.png` show the dashboard as it stands (the filled row and the new stage colours); `assets/pipeline-light.png` and `assets/pipeline-dark.png` replace the stale single `pipeline.png` with the pipeline in both modes; `assets/quote.png` is new — the quote's document, the customer's paper. The README's Screenshots section shows the dashboard and the pipeline in both modes and the quote document.
+
+**Check:** `npm run check` exits 0 — 1103 tests (424 backend, 547 frontend, 34 script, 98 end-to-end), backend coverage 98.11%, frontend 92.73% statements / 87.91% branches / 92.7% functions / 92.73% lines, gitleaks clean, Prettier/ESLint (the one pre-existing `DataTable.tsx` warning)/ruff/`ty` clean.
+
 ## Not started
 
 - The rest of `docs/spec.md`'s Out of scope list: roles and permissions, a phone layout, AI features, integrations, currencies other than US dollars, reports beyond the dashboard, tags and custom fields, changing the pipeline stages, import/export, more than one tax rate, and the other items listed there.
