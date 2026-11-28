@@ -48,29 +48,78 @@ BILLING_ADDRESSES = {
 
 PAYMENT_METHODS = ("bank_transfer", "card", "check", "cash", "other")
 
-# Every won deal of the last year gets one invoice: the deal's name, the days
-# between closing and invoicing, whether it has been issued, and its payments
-# as (percent of the total, days after the issue date). The pattern leaves the
-# five aging buckets all with money in them and most of the issued invoices
-# settled or part settled, with two drafts still to send.
-INVOICE_PLAN: list[tuple[str, int, bool, list[tuple[int, int]]]] = [
-    ("Nimbus support desk", 2, True, [(40, 10), (60, 40)]),
-    ("Meridian guest CRM", 2, False, []),
-    ("Lumen site analytics", 2, True, [(40, 10), (60, 40)]),
-    ("Keystone compliance hub", 2, True, [(40, 10), (60, 40)]),
-    ("Juniper brand portal", 2, True, [(40, 10), (60, 40)]),
+# The year of won work tells one story, one row per won deal: the lines the
+# deal's documents carry, the days between closing and invoicing, whether the
+# invoice has been issued, and its payments as (percent of the total, days
+# after the issue date). A deal won in the last three months also carries the
+# accepted quote that won it — the day it was created, before the win, beside
+# the same lines its invoice bills — while the older wins were invoiced without
+# a quote, as one line for the whole deal's value. The pattern leaves the five
+# aging buckets all with money in them and most of the issued invoices settled
+# or part settled, with two drafts still to send.
+#
+# deal name, quote created day offset (None = invoiced without a quote), the
+# document lines as (product, quantity) or (product, quantity, description)
+# (None = one line for the whole deal's value), invoice lag, issued, payments
+WON_STORY: list[
+    tuple[str, int | None, list[tuple] | None, int, bool, list[tuple[int, int]]]
+] = [
+    ("Nimbus support desk", None, None, 2, True, [(40, 10), (60, 40)]),
+    ("Meridian guest CRM", None, None, 2, False, []),
+    ("Lumen site analytics", None, None, 2, True, [(40, 10), (60, 40)]),
+    ("Keystone compliance hub", None, None, 2, True, [(40, 10), (60, 40)]),
+    ("Juniper brand portal", None, None, 2, True, [(40, 10), (60, 40)]),
     # Over 90 days late with nothing paid against it.
-    ("Ironwood field app", 2, True, []),
-    ("Harbor document suite", 2, True, [(40, 10), (60, 40)]),
+    ("Ironwood field app", None, None, 2, True, []),
+    ("Harbor document suite", None, None, 2, True, [(40, 10), (60, 40)]),
     # 61 to 90 days late, part paid.
-    ("Granite inventory system", 2, True, [(40, 10)]),
-    # 31 to 60 days late, part paid.
-    ("Fathom dashboard rollout", 2, True, [(40, 10)]),
+    ("Granite inventory system", None, None, 2, True, [(40, 10)]),
+    # 31 to 60 days late, part paid. The accepted quote and its invoice carry
+    # the same lines, and both add up to the deal's value exactly.
+    (
+        "Fathom dashboard rollout",
+        -100,
+        [
+            ("Annual support plan", 3),
+            ("Data migration", 3),
+            ("Onsite training day", 2),
+            ("Remote training day", 2),
+        ],
+        2,
+        True,
+        [(40, 10)],
+    ),
     # 1 to 30 days late with nothing paid against it.
-    ("Evergreen loyalty program", 2, True, []),
-    ("Acme line upgrade", 2, False, []),
+    (
+        "Evergreen loyalty program",
+        -70,
+        [("Data migration", 2), ("Onsite training day", 1)],
+        2,
+        True,
+        [],
+    ),
+    (
+        "Acme line upgrade",
+        -40,
+        [
+            ("Implementation package", 4),
+            ("Annual support plan", 4),
+            ("Data migration", 2),
+            ("Custom report", 2),
+        ],
+        2,
+        False,
+        [],
+    ),
     # Issued today, part paid, due in a month: the not-yet-due bucket.
-    ("Northwind store rollout", 0, True, [(40, 10)]),
+    (
+        "Northwind store rollout",
+        -8,
+        [("Data migration", 2), ("Annual support plan", 1), ("Onsite training day", 5)],
+        0,
+        True,
+        [(40, 10)],
+    ),
 ]
 
 
@@ -1103,36 +1152,58 @@ def _payments(
         )
 
 
-def _invoices(conn: Connection, offset) -> None:
-    """One invoice per won deal of the last year, with its lines and payments.
+def _invoice_lines(story_lines, deal: dict, product_ids: dict[str, int]) -> list[dict]:
+    """One invoice's lines: the accepted quote's products on a recent win, or
+    one line for the whole deal's value on a win older than the quotes."""
+    if story_lines is None:
+        return [
+            {
+                "product_id": None,
+                "description": deal["name"],
+                "quantity": 1,
+                "unit_price_cents": deal["value_cents"],
+                "position": 0,
+            }
+        ]
+    return [
+        {
+            "product_id": row["product_id"],
+            # The invoice names each line after its product, the way a line
+            # added from a product in the invoice form is written.
+            "description": row["product_name"],
+            "quantity": row["quantity"],
+            "unit_price_cents": row["unit_price_cents"],
+            "position": row["position"],
+        }
+        for row in _document_lines(story_lines, product_ids)
+    ]
 
-    The lines carry the whole deal's value, so every invoice's subtotal is its
-    deal's, and the numbers are taken through documents.take_number the way
-    issuing takes them, so the next one the app gives out is not a repeat.
+
+def _invoices(conn: Connection, product_ids: dict[str, int], offset) -> None:
+    """One invoice per won deal of the year, with its lines and payments.
+
+    The lines are the story's: the same ones the accepted quote offered on a
+    deal won in the last three months, one line for the whole value on the
+    older ones. Either way they add up to the deal's value exactly, so every
+    invoice's subtotal is its deal's, and the numbers are taken through
+    documents.take_number the way issuing takes them, so the next one the app
+    gives out is not a repeat.
     """
     settings = documents.current_settings(conn)
     today = date.today()
-    wanted = {name for name, _, _, _ in INVOICE_PLAN}
     won = {
         row["name"]: dict(row)
         for row in conn.execute(
             select(db.deals).where(
                 db.deals.c.stage == "Won",
-                db.deals.c.name.in_(wanted),
+                db.deals.c.name.in_([name for name, *_ in WON_STORY]),
             )
         ).mappings()
     }
 
-    for name, lag, issued, payment_plan in INVOICE_PLAN:
+    for name, _quote_created, story_lines, lag, issued, payment_plan in WON_STORY:
         deal = won[name]
         issue_date = min(deal["close_date"] + timedelta(days=lag), today)
-        line = {
-            "product_id": None,
-            "description": deal["name"],
-            "quantity": 1,
-            "unit_price_cents": deal["value_cents"],
-            "position": 0,
-        }
         values = {
             "deal_id": deal["id"],
             "organization_id": deal["organization_id"],
@@ -1158,7 +1229,8 @@ def _invoices(conn: Connection, offset) -> None:
                 }
             )
         invoice_id = _insert(conn, db.invoices, values)
-        _insert(conn, db.invoice_lines, {**line, "invoice_id": invoice_id})
+        for line in _invoice_lines(story_lines, deal, product_ids):
+            _insert(conn, db.invoice_lines, {"invoice_id": invoice_id, **line})
         if issued and payment_plan:
             _payments(
                 conn,
@@ -1170,125 +1242,97 @@ def _invoices(conn: Connection, offset) -> None:
             )
 
 
+# The live offers on the pipeline, kept beside the year's won work: the open
+# Proposal and Negotiation deals carry the drafts, the sent ones — two past
+# their date, shown as expired — and the one declined. Each row keeps its lines
+# beside it: (product, quantity) or (product, quantity, description).
+OPEN_OFFERS: list[tuple[str, str, int, list[tuple]]] = [
+    (
+        "Quarry safety portal",
+        "sent",
+        -50,
+        [
+            ("Implementation package", 2),
+            ("Onsite training day", 1),
+            ("Annual support plan", 1),
+        ],
+    ),
+    (
+        "Northwind e-commerce add-on",
+        "sent",
+        -45,
+        [
+            ("Team license", 4),
+            ("Priority support", 1),
+            ("API access", 2, "Sandbox keys for the pilot storefront."),
+        ],
+    ),
+    (
+        "Fathom data warehouse",
+        "declined",
+        -25,
+        [("Data migration", 2), ("Custom report", 2), ("API access", 1)],
+    ),
+    (
+        "Acme spare parts portal",
+        "sent",
+        -12,
+        [("API access", 3), ("Starter license", 2), ("Team license", 1)],
+    ),
+    (
+        "Pinecrest admin suite",
+        "sent",
+        -9,
+        [
+            ("Team license", 5),
+            ("Remote training day", 2),
+            ("Annual support plan", 1),
+        ],
+    ),
+    (
+        "Cobalt records migration",
+        "sent",
+        -6,
+        [
+            ("Data migration", 2, "Historic case records, in two passes."),
+            ("Implementation package", 1),
+            ("Custom report", 1),
+        ],
+    ),
+    (
+        "Delta renewal",
+        "draft",
+        -2,
+        [("Annual support plan", 2), ("Priority support", 1)],
+    ),
+    (
+        "Oakline order portal",
+        "draft",
+        -1,
+        [
+            ("Implementation package", 1),
+            ("Data migration", 1),
+            ("Onsite training day", 1),
+        ],
+    ),
+]
+
+
 def _quotes(deal_ids: dict[str, int]) -> list[dict]:
     """The sample quotes, numbered in the order they were created.
 
-    The open Proposal and Negotiation deals carry the live offers — drafts,
-    sent ones, two gone past their date and one declined — and every deal won
-    in the last months carries the accepted quote that won it, its subtotal
-    rounding to the deal's value. Each row keeps its lines beside it;
-    _quote_lines turns them into rows.
+    The accepted ones are the quotes that won the last three months' deals —
+    the same lines their invoices bill — and the open Proposal and Negotiation
+    deals carry the live offers: drafts, sent ones, two gone past their date
+    and one declined. Each row keeps its lines beside it; _document_lines turns
+    them into rows.
     """
-    # deal name, status, created offset, [(product, quantity) or
-    # (product, quantity, description)]
-    rows = [
-        (
-            "Fathom dashboard rollout",
-            "accepted",
-            -100,
-            [
-                ("Annual support plan", 3),
-                ("Data migration", 3),
-                ("Onsite training day", 2),
-                ("Remote training day", 2),
-            ],
-        ),
-        (
-            "Evergreen loyalty program",
-            "accepted",
-            -70,
-            [("Data migration", 2), ("Onsite training day", 1)],
-        ),
-        (
-            "Acme line upgrade",
-            "accepted",
-            -40,
-            [
-                ("Implementation package", 4),
-                ("Annual support plan", 4),
-                ("Data migration", 2),
-                ("Custom report", 2),
-            ],
-        ),
-        (
-            "Quarry safety portal",
-            "sent",
-            -50,
-            [
-                ("Implementation package", 2),
-                ("Onsite training day", 1),
-                ("Annual support plan", 1),
-            ],
-        ),
-        (
-            "Northwind e-commerce add-on",
-            "sent",
-            -45,
-            [
-                ("Team license", 4),
-                ("Priority support", 1),
-                ("API access", 2, "Sandbox keys for the pilot storefront."),
-            ],
-        ),
-        (
-            "Fathom data warehouse",
-            "declined",
-            -25,
-            [("Data migration", 2), ("Custom report", 2), ("API access", 1)],
-        ),
-        (
-            "Acme spare parts portal",
-            "sent",
-            -12,
-            [("API access", 3), ("Starter license", 2), ("Team license", 1)],
-        ),
-        (
-            "Pinecrest admin suite",
-            "sent",
-            -9,
-            [
-                ("Team license", 5),
-                ("Remote training day", 2),
-                ("Annual support plan", 1),
-            ],
-        ),
-        (
-            "Northwind store rollout",
-            "accepted",
-            -8,
-            [
-                ("Data migration", 2),
-                ("Annual support plan", 1),
-                ("Onsite training day", 5),
-            ],
-        ),
-        (
-            "Cobalt records migration",
-            "sent",
-            -6,
-            [
-                ("Data migration", 2, "Historic case records, in two passes."),
-                ("Implementation package", 1),
-                ("Custom report", 1),
-            ],
-        ),
-        (
-            "Delta renewal",
-            "draft",
-            -2,
-            [("Annual support plan", 2), ("Priority support", 1)],
-        ),
-        (
-            "Oakline order portal",
-            "draft",
-            -1,
-            [
-                ("Implementation package", 1),
-                ("Data migration", 1),
-                ("Onsite training day", 1),
-            ],
-        ),
+    accepted = [
+        (name, "accepted", quote_created, lines)
+        for name, quote_created, lines, _lag, _issued, _payments in WON_STORY
+        if quote_created is not None
     ]
+    rows = accepted + OPEN_OFFERS
     settings = _settings_row()
     prefix = settings["quote_prefix"] or ""
     numbered = sorted(rows, key=lambda row: row[2])
@@ -1311,8 +1355,10 @@ def _quotes(deal_ids: dict[str, int]) -> list[dict]:
     ]
 
 
-def _quote_lines(lines: list[tuple], product_ids: dict[str, int]) -> list[dict]:
-    """One quote's lines, taking each product's name and price as they stand."""
+def _document_lines(lines: list[tuple], product_ids: dict[str, int]) -> list[dict]:
+    """One deal's document lines, taking each product's name and price as they
+    stand: the same rows behind the accepted quote and its invoice, so the two
+    documents carry the same lines."""
     catalog = {row["name"]: row for row in _products()}
     rows = []
     for position, line in enumerate(lines):
@@ -1582,7 +1628,7 @@ def seed(engine: Engine) -> None:
         for quote in quotes:
             lines = quote.pop("lines")
             quote_id = insert_sample(db.quotes, quote)
-            for line in _quote_lines(lines, product_ids):
+            for line in _document_lines(lines, product_ids):
                 _insert(conn, db.quote_lines, {"quote_id": quote_id, **line})
         # The counter sits at the sample's last number, so the next real quote
         # continues the sequence instead of colliding with it.
@@ -1591,7 +1637,7 @@ def seed(engine: Engine) -> None:
         )
         for row in _bills(org_ids):
             insert_sample(db.bills, row)
-        _invoices(conn, offset)
+        _invoices(conn, product_ids, offset)
 
 
 def create_tables(engine: Engine) -> None:

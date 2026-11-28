@@ -637,6 +637,16 @@ describe("Dashboard page", () => {
     }
   });
 
+  it("holds both halves in the one Money section", async () => {
+    renderDashboard();
+
+    await screen.findByRole("heading", { name: "Money" });
+    const money = moneySection();
+    expect(money.querySelectorAll(".money-group")).toHaveLength(2);
+    expect(money.querySelector(".money-customers")).toBeTruthy();
+    expect(money.querySelector(".money-suppliers")).toBeTruthy();
+  });
+
   it("shows the three payables figures with their counts", async () => {
     renderDashboard();
 
