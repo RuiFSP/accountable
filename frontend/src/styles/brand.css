@@ -1181,7 +1181,9 @@ textarea:focus-visible {
 
 .dashboard-grid {
   display: grid;
-  grid-template-columns: 1.7fr 1fr 1fr;
+  /* The chart and the funnel side by side, the row as wide as the KPI row
+     above it. */
+  grid-template-columns: 1fr 1fr;
   gap: 20px;
   margin-bottom: 20px;
 }

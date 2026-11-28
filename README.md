@@ -24,11 +24,15 @@ A sales CRM for a small team, on the web — the everyday CRM essentials done we
 
 ## Screenshots
 
-| Light mode                                                                                               | Dark mode                                                                                                |
-| -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| ![Dashboard in light mode](assets/dashboard-light.png)                                                    | ![Dashboard in dark mode](assets/dashboard-dark.png)                                                      |
+| Light mode                                                                    | Dark mode                                                                       |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| ![The dashboard in light mode](assets/dashboard-light.png)                   | ![The dashboard in dark mode](assets/dashboard-dark.png)                         |
 
-![The pipeline board](assets/pipeline.png)
+| Light mode                                                                       | Dark mode                                                                          |
+| -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| ![The pipeline board in light mode](assets/pipeline-light.png)                   | ![The pipeline board in dark mode](assets/pipeline-dark.png)                       |
+
+![A quote's document, the customer's paper](assets/quote.png)
 
 ## Tech stack
 
