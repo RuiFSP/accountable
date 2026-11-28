@@ -4,7 +4,7 @@ Accountable as it stands today: the problem it solves, what it does and how it i
 
 ## Problem
 
-A small business keeps track of its customers and sales in spreadsheets, inboxes and people's heads. Nobody can see at a glance which companies we deal with, who our contacts are, what's in the sales pipeline, what we sell and at what price, what happened last with a customer, what needs doing next, what customers owe or who has paid, what we owe our suppliers and when it's due.
+A small business keeps track of its customers and sales in spreadsheets, inboxes and people's heads. Nobody can see at a glance which companies we deal with, who our contacts are, what's in the sales pipeline, what we sell and at what price, what happened last with a customer, what needs doing next, what customers owe or who has paid, what we owe our suppliers and when it's due, and how much cash the business has and will have.
 
 ## What Accountable is
 
@@ -14,12 +14,13 @@ Accountable is a business management system: a sales CRM that will grow into a f
 - A quote turns the price list into an offer on a deal: pick products, set the quantities, watch the customer's document take shape beside the form, then send it as a PDF and record the answer. Accepting a quote wins the deal.
 - For a won deal you make the invoice, issue it and record the payments as they arrive, and download the PDF the customer gets — and the dashboard's Money section shows what customers owe and how late they are.
 - The bills the business receives from suppliers are recorded in Money: the list shows what is unpaid, what is overdue and what has been paid, and the dashboard shows what is owed and what is due next.
+- The dashboard's cash flow chart shows the money in and the money out of each of the last 12 months and the cash balance at each month's end, and forecasts the next three month ends from the open invoices and the unpaid bills, with the likely deals as a lighter band behind a switch.
 - The team also keeps the business's own details in one place — name, address, contact details, tax, payment terms, document number prefixes and the look of its documents — used on the quotes and invoices that go out.
 - Supabase holds the data and signs people in; no other business systems are involved.
 
 ## Out of scope
 
-Not part of this version: roles and permissions — everyone can do everything; signing up in the app itself, or with Google, magic links or a password reset — people are added in Supabase's dashboard; a layout for phones; AI features; email, calendar or phone integrations; currencies other than US dollars; using products on deals; emailing invoices, quotes or a page where the customer accepts one online; payment reminders, online payment, credit notes or refunds; creating an invoice from a quote; purchase orders, receipts, approving or part-paying a bill, a scan of the bill, recurring bills; accounting entries; stock levels, product categories, units of measure or variants; per-customer price lists or discounts; reports beyond the dashboard; tags or custom fields; changing the pipeline stages; importing or exporting data; more than one tax rate.
+Not part of this version: roles and permissions — everyone can do everything; signing up in the app itself, or with Google, magic links or a password reset — people are added in Supabase's dashboard; a layout for phones; AI features; email, calendar or phone integrations; currencies other than US dollars; using products on deals; emailing invoices, quotes or a page where the customer accepts one online; payment reminders, online payment, credit notes or refunds; creating an invoice from a quote; purchase orders, receipts, approving or part-paying a bill, a scan of the bill, recurring bills; accounting entries; stock levels, product categories, units of measure or variants; per-customer price lists or discounts; reports beyond the dashboard; tags or custom fields; changing the pipeline stages; importing or exporting data; more than one tax rate; bank feeds or reconciling with a bank statement; what-if scenarios, such as what happens if a big customer pays late; predicting bills that haven't arrived yet.
 
 ## Shared code
 
@@ -29,7 +30,7 @@ Each area keeps its own routes and pages. What every area needs lives above them
 
 One file per product area holds the detail behind this summary — the seven sections, the kinds of record, the quote and invoice documents, company settings, sign-in, the shared behaviour and the design — with each design decision filed under the area it applies to:
 
-- [Dashboard](specs/dashboard.md): the landing page, how sales are going at a glance and what customers owe.
+- [Dashboard](specs/dashboard.md): the landing page, how sales are going at a glance, what customers owe, and the cash flow chart with its forecast.
 - [Organizations](specs/organizations.md): the companies we do business with, and the Organization record.
 - [Contacts](specs/contacts.md): the people we deal with, including leads and customers, and the Contact record.
 - [Deals](specs/deals.md): the potential sales and the Deal record.
@@ -41,7 +42,7 @@ One file per product area holds the detail behind this summary — the seven sec
 - [Money](specs/money.md): the home for quotes, invoices and bills, with a tab for each.
 - [Quotes](specs/quotes.md): the offers sent to customers, tied to their deals, and their PDFs.
 - [Bills](specs/bills.md): the bills the business receives from suppliers, and the Bill record.
-- [Company settings](specs/company-settings.md): the business's own details for its documents, edited from the user menu.
+- [Company settings](specs/company-settings.md): the business's own details for its documents and the opening cash balance, edited from the user menu.
 - [Sign-in](specs/sign-in.md): signing in and out, the user behind each record, and the menu under your initials.
 - [Running it](specs/running.md): the two ways to run it, sample data, resetting and deploying.
 - [Look and feel](specs/look-and-feel.md): the brand, light and dark modes and contrast.
