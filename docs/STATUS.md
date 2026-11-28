@@ -705,6 +705,10 @@ The README's showcase images were refreshed from the app itself by a new spec, `
 
 **Check:** `npm run check` exits 0 — 1103 tests (424 backend, 547 frontend, 34 script, 98 end-to-end), backend coverage 98.11%, frontend 92.73% statements / 87.91% branches / 92.7% functions / 92.73% lines, gitleaks clean, Prettier/ESLint (the one pre-existing `DataTable.tsx` warning)/ruff/`ty` clean.
 
+## Shared Week 2 Day 3 (2026-11-28)
+
+- The day's documents in one PR against Ed's `main` (branch `share-week2-day3`), adding only `community_contributions/ruifspinto/week2/day3/`: the lead's `prepare-day3/intent.md` and each of the three features' `intent.md`, plus a README on the three-worktrees setup and how the day's merges went. The three plans, the four independent reviews and the code are linked through the fork; they were left out of the PR to stay within the guide's five-file cap — 5 files, 189 lines added and none deleted: https://github.com/ed-donner/accountable/pull/32
+
 ## Not started
 
 - The rest of `docs/spec.md`'s Out of scope list: roles and permissions, a phone layout, AI features, integrations, currencies other than US dollars, reports beyond the dashboard, tags and custom fields, changing the pipeline stages, import/export, more than one tax rate, and the other items listed there.
