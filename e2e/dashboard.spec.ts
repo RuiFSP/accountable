@@ -382,7 +382,7 @@ test("the Money section's figures, aging and payments match what is behind them"
   }
 
   const payments = page
-    .locator(".panel")
+    .locator(".money-block")
     .filter({ has: page.getByRole("heading", { name: "Payments received" }) });
   await expect(payments.locator("svg")).toBeVisible();
   // Every one of the 12 months is labelled on the line's axis, so the chart
@@ -433,7 +433,9 @@ test("the Money figures and timeline match the unpaid bills behind them", async 
     moneyKpi(page, "Due in the next 30 days").locator(".kpi-note"),
   ).toHaveText(`${dueSoon.length} bills`);
 
-  const timeline = page.locator(".panel").filter({ hasText: "Bills due soon" });
+  const timeline = page
+    .locator(".money-block")
+    .filter({ hasText: "Bills due soon" });
   await expect(timeline.locator("li")).toHaveCount(dueSoon.length);
   await expect(timeline.locator("li").first()).toContainText(
     dueSoon[0].organization_name,
@@ -465,6 +467,59 @@ test("the Money figures and timeline match the unpaid bills behind them", async 
       ),
     );
   expect(filled.every(Boolean)).toBe(true);
+});
+
+test("the Money section is one section with both halves side by side", async ({
+  page,
+}) => {
+  await page.goto("/");
+
+  await expect(page.locator(".money-section")).toHaveCount(1);
+  const customers = page.locator(".money-customers");
+  const suppliers = page.locator(".money-suppliers");
+  await expect(customers).toBeVisible();
+  await expect(suppliers).toBeVisible();
+
+  // Both halves sit on one row inside the section — customers left,
+  // suppliers right — and their rows line up across it.
+  const money = (await page.locator(".money-section").boundingBox())!;
+  const left = (await customers.boundingBox())!;
+  const right = (await suppliers.boundingBox())!;
+  expect(money.x).toBeLessThan(left.x);
+  expect(left.x + left.width).toBeLessThan(right.x);
+  expect(Math.abs(left.y - right.y)).toBeLessThan(2);
+  for (const [leftTitle, rightTitle] of [
+    ["How late the money is", "Bills due soon"],
+    ["Payments received", "Spending by category"],
+  ]) {
+    const leftBox = (await page
+      .locator(".money-block")
+      .filter({ hasText: leftTitle })
+      .boundingBox())!;
+    const rightBox = (await page
+      .locator(".money-block")
+      .filter({ hasText: rightTitle })
+      .boundingBox())!;
+    expect(Math.abs(leftBox.y - rightBox.y)).toBeLessThan(2);
+    expect(Math.abs(leftBox.height - rightBox.height)).toBeLessThan(2);
+  }
+
+  // The 1024px laptop keeps the composition (docs/specs/look-and-feel.md
+  // decision 18): halves side by side, no sideways scrolling, and every
+  // figure's value inside its card.
+  await page.setViewportSize({ width: 1024, height: 768 });
+  const leftSmall = (await customers.boundingBox())!;
+  const rightSmall = (await suppliers.boundingBox())!;
+  expect(Math.abs(leftSmall.y - rightSmall.y)).toBeLessThan(2);
+  expect(leftSmall.x + leftSmall.width).toBeLessThan(rightSmall.x);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(1024);
+  for (const value of await page.locator(".money-section .kpi-value").all()) {
+    expect(
+      await value.evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
+    ).toBe(true);
+  }
 });
 
 test("marking a bill paid moves the figures and its month's bar at once", async ({
