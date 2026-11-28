@@ -11,10 +11,13 @@ export interface StageInfo {
 }
 
 export const STAGE_META: Record<Stage, StageInfo> = {
-  New: { probability: 10, color: "var(--color-cerulean)" },
+  // The stages that sit side by side run the brand's order (docs/specs/
+  // look-and-feel.md decision 29); Won and Lost are outcomes and keep the
+  // tones their badges carry everywhere.
+  New: { probability: 10, color: "var(--color-sea-green)" },
   Qualified: { probability: 25, color: "var(--color-marigold)" },
   Proposal: { probability: 50, color: "var(--color-coral)" },
-  Negotiation: { probability: 75, color: "var(--color-sea-green)" },
+  Negotiation: { probability: 75, color: "var(--color-cerulean)" },
   Won: { probability: 100, color: "var(--color-sea-green)" },
   Lost: { probability: 0, color: "var(--color-raspberry)" },
 };

@@ -30,80 +30,82 @@ interface QuoteDocumentProps {
 export default function QuoteDocument({ document }: QuoteDocumentProps) {
   const sums = totals(document.lines, document.taxRateThousandths);
   return (
-    <article className="quote-document">
-      <h3 className="quote-document-title">Quote</h3>
-      <div className="quote-document-rule" aria-hidden="true" />
-      <div className="quote-document-parties">
-        <div className="quote-document-party">
-          <p className="quote-document-label">From</p>
-          <p className="quote-document-name">{document.company.name}</p>
-          <p>{document.company.address}</p>
-          <p>{document.company.email}</p>
-          <p>{document.company.phone}</p>
+    <div className="sheet-frame quote-document-frame">
+      <article className="quote-document">
+        <h3 className="quote-document-title">Quote</h3>
+        <div className="quote-document-rule" aria-hidden="true" />
+        <div className="quote-document-parties">
+          <div className="quote-document-party">
+            <p className="quote-document-label">From</p>
+            <p className="quote-document-name">{document.company.name}</p>
+            <p>{document.company.address}</p>
+            <p>{document.company.email}</p>
+            <p>{document.company.phone}</p>
+          </div>
+          <div className="quote-document-party">
+            <p className="quote-document-label">To</p>
+            <p className="quote-document-name">
+              {document.organizationName ?? "—"}
+            </p>
+            <p>{document.contactName}</p>
+          </div>
         </div>
-        <div className="quote-document-party">
-          <p className="quote-document-label">To</p>
-          <p className="quote-document-name">
-            {document.organizationName ?? "—"}
-          </p>
-          <p>{document.contactName}</p>
-        </div>
-      </div>
-      <dl className="quote-document-meta">
-        <div>
-          <dt>Quote number</dt>
-          <dd className="num">{document.number ?? "—"}</dd>
-        </div>
-        <div>
-          <dt>Created</dt>
-          <dd>{formatDate(document.createdAt)}</dd>
-        </div>
-        <div>
-          <dt>Valid until</dt>
-          <dd>{formatDate(document.validUntil)}</dd>
-        </div>
-      </dl>
-      <table className="quote-document-lines">
-        <thead>
-          <tr>
-            <th>Product</th>
-            <th>Description</th>
-            <th className="num">Qty</th>
-            <th className="num">Unit price</th>
-            <th className="num">Amount</th>
-          </tr>
-        </thead>
-        <tbody>
-          {document.lines.map((line, index) => (
-            <tr key={index}>
-              <td>{line.product_name}</td>
-              <td>{line.description}</td>
-              <td className="num">{line.quantity}</td>
-              <td className="num">
-                {formatUsdWithCents(line.unit_price_cents)}
-              </td>
-              <td className="num">{formatUsdWithCents(lineAmount(line))}</td>
+        <dl className="quote-document-meta">
+          <div>
+            <dt>Quote number</dt>
+            <dd className="num">{document.number ?? "—"}</dd>
+          </div>
+          <div>
+            <dt>Created</dt>
+            <dd>{formatDate(document.createdAt)}</dd>
+          </div>
+          <div>
+            <dt>Valid until</dt>
+            <dd>{formatDate(document.validUntil)}</dd>
+          </div>
+        </dl>
+        <table className="quote-document-lines">
+          <thead>
+            <tr>
+              <th>Product</th>
+              <th>Description</th>
+              <th className="num">Qty</th>
+              <th className="num">Unit price</th>
+              <th className="num">Amount</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-      <dl className="quote-document-totals">
-        <div>
-          <dt>Subtotal</dt>
-          <dd className="num">{formatUsdWithCents(sums.subtotal_cents)}</dd>
-        </div>
-        <div>
-          <dt>
-            {document.taxLabel ?? "Tax"} (
-            {formatTaxRate(document.taxRateThousandths)}%)
-          </dt>
-          <dd className="num">{formatUsdWithCents(sums.tax_cents)}</dd>
-        </div>
-        <div className="quote-document-total">
-          <dt>Total</dt>
-          <dd className="num">{formatUsdWithCents(sums.total_cents)}</dd>
-        </div>
-      </dl>
-    </article>
+          </thead>
+          <tbody>
+            {document.lines.map((line, index) => (
+              <tr key={index}>
+                <td>{line.product_name}</td>
+                <td>{line.description}</td>
+                <td className="num">{line.quantity}</td>
+                <td className="num">
+                  {formatUsdWithCents(line.unit_price_cents)}
+                </td>
+                <td className="num">{formatUsdWithCents(lineAmount(line))}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <dl className="quote-document-totals">
+          <div>
+            <dt>Subtotal</dt>
+            <dd className="num">{formatUsdWithCents(sums.subtotal_cents)}</dd>
+          </div>
+          <div>
+            <dt>
+              {document.taxLabel ?? "Tax"} (
+              {formatTaxRate(document.taxRateThousandths)}%)
+            </dt>
+            <dd className="num">{formatUsdWithCents(sums.tax_cents)}</dd>
+          </div>
+          <div className="quote-document-total">
+            <dt>Total</dt>
+            <dd className="num">{formatUsdWithCents(sums.total_cents)}</dd>
+          </div>
+        </dl>
+      </article>
+    </div>
   );
 }

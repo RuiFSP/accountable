@@ -186,6 +186,30 @@ describe("the invoice page", () => {
     expect(text).toContain("priya@brightloop.example");
   });
 
+  it("shows who added it and who last changed it", async () => {
+    renderPage(
+      "/money/invoices/4",
+      invoiceWith({
+        created_by: "alex@brightloop.example",
+        updated_by: "joel@brightloop.example",
+      }),
+    );
+
+    await screen.findByRole("heading", { name: "INV-0007" });
+    expect(screen.getByText("Added by")).toBeTruthy();
+    expect(screen.getByText("alex@brightloop.example")).toBeTruthy();
+    expect(screen.getByText("Last changed by")).toBeTruthy();
+    expect(screen.getByText("joel@brightloop.example")).toBeTruthy();
+  });
+
+  it("shows no attribution lines when the server sends none", async () => {
+    renderPage("/money/invoices/4");
+
+    await screen.findByRole("heading", { name: "INV-0007" });
+    expect(screen.queryByText("Added by")).toBeNull();
+    expect(screen.queryByText("Last changed by")).toBeNull();
+  });
+
   it("offers Record payment, Void and Download PDF on an issued invoice with nothing paid", async () => {
     renderPage(
       "/money/invoices/4",

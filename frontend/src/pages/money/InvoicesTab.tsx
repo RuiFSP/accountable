@@ -79,7 +79,9 @@ export default function InvoicesTab() {
     {
       accessorKey: "number",
       header: "Number",
-      cell: (info) => info.getValue<string | null>() ?? "—",
+      cell: (info) => (
+        <span className="nowrap">{info.getValue<string | null>() ?? "—"}</span>
+      ),
     },
     { accessorKey: "organization_name", header: "Organization" },
     { accessorKey: "deal_name", header: "Deal" },

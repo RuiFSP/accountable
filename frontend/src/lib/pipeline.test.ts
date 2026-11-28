@@ -9,6 +9,7 @@ import {
   expectedRevenue,
   isLate,
   renumberAfterDrop,
+  STAGE_META,
 } from "./pipeline";
 
 const today = new Date(2026, 5, 15); // Jun15,2026
@@ -164,5 +165,16 @@ describe("applyMove", () => {
 
   it("leaves unknown deals untouched", () => {
     expect(applyMove(deals, 999, "Won", 0)).toEqual(deals);
+  });
+});
+
+describe("the stage colours", () => {
+  it("run the brand's order, with Won and Lost on their outcome tones", () => {
+    expect(STAGE_META.New.color).toBe("var(--color-sea-green)");
+    expect(STAGE_META.Qualified.color).toBe("var(--color-marigold)");
+    expect(STAGE_META.Proposal.color).toBe("var(--color-coral)");
+    expect(STAGE_META.Negotiation.color).toBe("var(--color-cerulean)");
+    expect(STAGE_META.Won.color).toBe("var(--color-sea-green)");
+    expect(STAGE_META.Lost.color).toBe("var(--color-raspberry)");
   });
 });

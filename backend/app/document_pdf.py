@@ -74,12 +74,16 @@ def _mark(pdf: FPDF, text: str) -> None:
     """The PAID, OVERDUE or VOID stamp, drawn first so the words sit over it.
 
     It names its status in text, so no state is ever carried by color alone.
+    It lands on the sheet's quiet lower-left, clear of the headings and the
+    totals, where the preview draws it too.
     """
     pdf.set_font("Sans", "B", 46)
     pdf.set_text_color(*MARK_GRAY)
-    with pdf.rotation(angle=32, x=PAGE_WIDTH / 2, y=PAGE_HEIGHT / 2):
-        pdf.set_xy(0, PAGE_HEIGHT / 2 - 8)
-        pdf.cell(w=PAGE_WIDTH, text=text, align="C")
+    center_x = PAGE_WIDTH * 0.28
+    center_y = PAGE_HEIGHT * 0.827
+    with pdf.rotation(angle=32, x=center_x, y=center_y):
+        pdf.set_xy(0, center_y - 8)
+        pdf.cell(w=2 * center_x, text=text, align="C")
 
 
 def _classic(pdf: FPDF, sheet: dict, accent) -> None:

@@ -9,6 +9,13 @@ import QuoteDocument, { type QuoteDocumentModel } from "./QuoteDocument";
 
 afterEach(cleanup);
 
+const BRAND_CSS = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "styles",
+  "brand.css",
+);
+
 const document: QuoteDocumentModel = {
   number: "QT-0001",
   createdAt: "2026-11-26",
@@ -150,13 +157,7 @@ describe("QuoteDocument", () => {
   });
 
   it("is the customer's white paper in dark mode as well as light", () => {
-    const styles = path.resolve(
-      path.dirname(fileURLToPath(import.meta.url)),
-      "..",
-      "styles",
-      "brand.css",
-    );
-    const css = fs.readFileSync(styles, "utf8");
+    const css = fs.readFileSync(BRAND_CSS, "utf8");
 
     render(<QuoteDocument document={document} />);
     expect(screen.getByRole("article").className).toBe("quote-document");
@@ -170,5 +171,13 @@ describe("QuoteDocument", () => {
     expect(dark).not.toContain("--color-document-accent");
     const sheet = css.match(/\.quote-document\s*\{[^}]*\}/)?.[0] ?? "";
     expect(sheet).toContain("background: var(--color-document-paper)");
+  });
+
+  it("is a letter-sized sheet that grows for a long quote instead of clipping", () => {
+    const css = fs.readFileSync(BRAND_CSS, "utf8");
+    const sheet = css.match(/\.quote-document\s*\{([^}]*)\}/)?.[1] ?? "";
+
+    expect(sheet).not.toMatch(/overflow:\s*hidden/);
+    expect(sheet).toMatch(/min-height:\s*129\.4cqw/);
   });
 });
