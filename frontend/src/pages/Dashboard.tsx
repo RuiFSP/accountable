@@ -46,9 +46,9 @@ function billCount(count: number): string {
 /** The bills due in the next 30 days, soonest first. */
 function DueTimeline({ rows }: { rows: DueBillRow[] }) {
   return (
-    <section className="panel">
-      <h2>Bills due soon</h2>
-      <p className="panel-sub muted">
+    <section className="money-block">
+      <h4 className="money-block-title">Bills due soon</h4>
+      <p className="money-block-sub muted">
         Unpaid bills due in the next 30 days, soonest first
       </p>
       {rows.length === 0 ? (
@@ -72,9 +72,9 @@ function DueTimeline({ rows }: { rows: DueBillRow[] }) {
 function SpendingChart({ spending }: { spending: SpendingMonth[] }) {
   const bars = spendingBars(spending);
   return (
-    <section className="panel">
-      <h2>Spending by category</h2>
-      <p className="panel-sub muted">
+    <section className="money-block">
+      <h4 className="money-block-title">Spending by category</h4>
+      <p className="money-block-sub muted">
         Paid bills, counted in the month they were paid
       </p>
       <div className="spending-bars">
@@ -114,8 +114,9 @@ function SpendingChart({ spending }: { spending: SpendingMonth[] }) {
 }
 
 /**
- * The Money section: what customers owe, the aging as bars and the payments
- * received, then what the business owes its suppliers and its spending.
+ * The Money section, one panel with both halves side by side: what customers
+ * owe on the left, what the business owes its suppliers on the right, their
+ * rows lined up across the section.
  */
 function MoneySection({
   money,
@@ -127,29 +128,34 @@ function MoneySection({
   const aging = agingRows(money);
   const payments = paymentMonths(money);
   return (
-    <section className="money-section">
-      <h2 className="money-title">Money</h2>
+    <section className="panel money-section">
+      <div className="money-heading">
+        <h2 className="money-title">Money</h2>
+        <p className="money-subtitle">
+          What customers owe and what we owe suppliers
+        </p>
+      </div>
 
-      <div className="money-group money-customers">
-        <h3 className="money-group-title">What customers owe</h3>
-        <div className="money-kpis money-kpis-two">
-          <KpiCard
-            label="Owed by customers"
-            value={formatUsd(money.owed_cents)}
-            note="Issued invoices; drafts and void left out"
-          />
-          <KpiCard
-            label="Overdue"
-            value={formatUsd(money.overdue_cents)}
-            note="Still owed after the due date"
-            danger={money.overdue_cents > 0}
-          />
-        </div>
+      <div className="money-halves">
+        <div className="money-group money-customers">
+          <h3 className="money-group-title">Customers</h3>
+          <div className="money-kpis money-kpis-two">
+            <KpiCard
+              label="Owed by customers"
+              value={formatUsd(money.owed_cents)}
+              note="Issued invoices; drafts and void left out"
+            />
+            <KpiCard
+              label="Overdue"
+              value={formatUsd(money.overdue_cents)}
+              note="Still owed after the due date"
+              danger={money.overdue_cents > 0}
+            />
+          </div>
 
-        <div className="money-charts">
-          <section className="panel">
-            <h2>How late the money is</h2>
-            <p className="panel-sub muted">
+          <section className="money-block">
+            <h4 className="money-block-title">How late the money is</h4>
+            <p className="money-block-sub muted">
               Days past the due date, in five buckets
             </p>
             {aging.map((row, index) => (
@@ -172,9 +178,9 @@ function MoneySection({
             ))}
           </section>
 
-          <section className="panel">
-            <h2>Payments received</h2>
-            <p className="panel-sub muted">
+          <section className="money-block">
+            <h4 className="money-block-title">Payments received</h4>
+            <p className="money-block-sub muted">
               Last 12 months, by the day each payment arrived
             </p>
             <div className="chart-box">
@@ -216,29 +222,27 @@ function MoneySection({
             </div>
           </section>
         </div>
-      </div>
 
-      <div className="money-group money-suppliers">
-        <h3 className="money-group-title">What we owe suppliers</h3>
-        <div className="money-kpis money-kpis-three">
-          <KpiCard
-            label="Bills to pay"
-            value={formatUsd(payables.unpaid.total_cents)}
-            note={billCount(payables.unpaid.count)}
-          />
-          <KpiCard
-            label="Overdue"
-            value={formatUsd(payables.overdue.total_cents)}
-            note={billCount(payables.overdue.count)}
-            danger={payables.overdue.count > 0}
-          />
-          <KpiCard
-            label="Due in the next 30 days"
-            value={formatUsd(payables.due_soon.total_cents)}
-            note={billCount(payables.due_soon.count)}
-          />
-        </div>
-        <div className="money-panels">
+        <div className="money-group money-suppliers">
+          <h3 className="money-group-title">Suppliers</h3>
+          <div className="money-kpis money-kpis-three">
+            <KpiCard
+              label="Bills to pay"
+              value={formatUsd(payables.unpaid.total_cents)}
+              note={billCount(payables.unpaid.count)}
+            />
+            <KpiCard
+              label="Overdue"
+              value={formatUsd(payables.overdue.total_cents)}
+              note={billCount(payables.overdue.count)}
+              danger={payables.overdue.count > 0}
+            />
+            <KpiCard
+              label="Due in the next 30 days"
+              value={formatUsd(payables.due_soon.total_cents)}
+              note={billCount(payables.due_soon.count)}
+            />
+          </div>
           <DueTimeline rows={payables.due_soon.rows} />
           <SpendingChart spending={payables.spending} />
         </div>
