@@ -4,10 +4,11 @@ to land.
 
 Every figure is worked out when the dashboard loads and nothing is stored
 (dashboard decisions 24 to 26). The dates are plain calendar dates: the
-balance at a month's end is the opening balance plus every payment received
-and every bill paid from the date it applies to up to that month's end,
+balance at a month's end is the opening balance plus every payment received,
+less every bill paid, from the date it applies to up to that month's end,
 capped at today — so the whole past counts, not only the charted months —
-and the forecast expects nothing before tomorrow.
+and the forecast expects nothing before tomorrow. A pair dated after today
+has not started: no line and no forecast until its day arrives.
 """
 
 from __future__ import annotations
@@ -26,6 +27,10 @@ def summary(conn, today: date) -> dict:
     starts = month_buckets.last_month_starts(today)
     settings = documents.current_settings(conn)
     opening = _opening_pair(settings)
+    if opening is not None and opening[1] > today:
+        # The pair applies from its own day: until then there is no balance to
+        # draw and none to forecast from (dashboard decision 24).
+        opening = None
     lower = starts[0] if opening is None else min(starts[0], opening[1])
     received = _cash(conn, db.payments.c.paid_on, db.payments.c.amount_cents, lower)
     spent = _cash(conn, db.bills.c.paid_date, db.bills.c.total_cents, lower)
@@ -149,14 +154,15 @@ def _forecast_rows(
     bills: list[tuple[int, dict]],
 ) -> list[dict]:
     """Carry each month's arrivals onto the balance: this end is today's
-    balance plus everything expected up to it."""
+    balance plus the invoices expected up to it, less the bills expected by
+    then. The bills leave the account, the way the solid line counts them."""
     months = []
     running = today_cents
     for index, end in enumerate(ends):
         month_invoices = [row for landing, row in invoices if landing == index]
         month_bills = [row for landing, row in bills if landing == index]
         running += sum(row["balance_cents"] for row in month_invoices)
-        running += sum(row["total_cents"] for row in month_bills)
+        running -= sum(row["total_cents"] for row in month_bills)
         months.append(
             {
                 "end_date": end,

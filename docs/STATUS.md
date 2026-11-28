@@ -593,6 +593,18 @@ The ui-check agent checked the pages this change adds or changes, signed in: the
 
 Proof: `npm run check` exits 0 after the fixes — 1069 tests (400 backend, 539 frontend, 34 script, 96 end-to-end), backend coverage 98.18%, frontend 92.73% statements / 87.76% branches / 92.7% functions / 92.73% lines, gitleaks clean, Prettier/ESLint (the one pre-existing `DataTable.tsx` warning)/ruff/`ty` clean.
 
+## Cash flow review fixes (2026-11-28)
+
+The review's three Important findings, fixed:
+
+- **Unpaid bills were added to the forecast.** `_forecast_rows` carried each forecast month's bills onto the balance, so the dashed line rose on money that still has to leave, against the solid line and the money-out bars that subtract paid bills. It now subtracts them. `test_cashflow.py` pins the direction — each month end is today's balance plus the invoices expected and less the bills — and dashboard decisions 24 and 25 say so. The ui-check arithmetic recorded above (today's balance + the four aging invoices + the three overdue bills) was written under the old sign; the corrected rule is today's balance + the invoices, less the bills.
+- **An opening balance dated after today drew cash before its date.** If the date was later that month, the current month's point and today's balance were the opening amount itself, and the forecast ran from it; if it was in a later month, the line was empty but the forecast still ran. The pair now takes effect from its own day: until then the chart shows money in and out, no balance line and no forecast, the same as with no pair. Decision 24 and company-settings decision 27 record the rule, and `test_cashflow.py` pins both shapes.
+- **The forecast-month e2e test failed on a month's last day.** It assumed this month's end always carried invoices and bills, but anything due today or earlier is expected from tomorrow, which on a month's last day is next month. The test now finds the month each list lives in from the payload; `test_cashflow.py` pins the month-end shape with a fixed date.
+
+The plan's proof list and `design.md` now say the forecast subtracts the bills and that a future-dated pair waits for its day.
+
+Proof: `npm run check` exits 0 — 1072 tests (403 backend, 539 frontend, 34 script, 96 end-to-end), backend coverage 98.14%, frontend 92.73% statements / 87.76% branches / 92.7% functions / 92.73% lines, gitleaks clean, Prettier/ESLint (the one pre-existing `DataTable.tsx` warning)/ruff/`ty` clean.
+
 ## Not started
 
 - The rest of `docs/spec.md`'s Out of scope list: roles and permissions, a phone layout, AI features, integrations, currencies other than US dollars, reports beyond the dashboard, tags and custom fields, changing the pipeline stages, import/export, more than one tax rate, and the other items listed there.

@@ -263,6 +263,39 @@ def test_without_an_opening_pair_there_is_money_but_no_line_and_no_forecast(conn
     assert payload["deals"] == []
 
 
+@pytest.mark.parametrize("opening_day", [date(2026, 6, 20), date(2026, 7, 10)])
+def test_an_opening_balance_dated_after_today_has_not_started(conn, opening_day):
+    customer = organization(conn, "Northwind")
+    supplier = organization(conn, "Supplier Co")
+    set_opening(conn, 1_000_000, opening_day)
+    invoice(
+        conn,
+        customer,
+        "INV-021",
+        10_000,
+        date(2026, 6, 20),
+        payments=((10_000, date(2026, 6, 1)),),
+    )
+    bill(
+        conn, supplier, "BILL-021", 4_000, date(2026, 6, 10), paid_date=date(2026, 6, 5)
+    )
+    # These would be expected if the pair were in effect: an open invoice and
+    # an unpaid bill due this month, and a deal landing in it.
+    invoice(conn, customer, "INV-022", 50_000, date(2026, 6, 20))
+    bill(conn, supplier, "BILL-022", 10_000, date(2026, 6, 20))
+    deal(conn, customer, "June deal", 100_000, 50, date(2026, 5, 20))
+
+    payload = cashflow.summary(conn, TODAY)
+
+    # The bars still show what moved; no line and no forecast exist yet.
+    assert sum(row["money_in_cents"] for row in payload["months"]) == 10_000
+    assert sum(row["money_out_cents"] for row in payload["months"]) == 4_000
+    assert all(row["balance_cents"] is None for row in payload["months"])
+    assert payload["today_cents"] is None
+    assert payload["forecast"] == []
+    assert payload["deals"] == []
+
+
 def test_the_balance_line_starts_at_the_opening_month_and_adds_each_month(conn):
     customer = organization(conn, "Northwind")
     supplier = organization(conn, "Supplier Co")
@@ -522,7 +555,44 @@ def test_nothing_lands_before_tomorrow_and_nothing_after_the_third_month(conn):
     )
 
 
-def test_each_forecast_month_end_carries_everything_expected_up_to_it(conn):
+def test_on_a_month_end_everything_overdue_is_expected_in_the_next_month(conn):
+    customer = organization(conn, "Northwind")
+    supplier = organization(conn, "Supplier Co")
+    set_opening(conn, 100_000, date(2026, 1, 1))
+    # Everything due today or earlier waits for tomorrow, which on June 30 is
+    # the 1st of July: June's end can carry nothing.
+    invoice(conn, customer, "INV-501", 40_000, date(2026, 6, 30))
+    invoice(conn, customer, "INV-502", 20_000, date(2026, 7, 1))
+    bill(conn, supplier, "BILL-501", 10_000, date(2026, 6, 30))
+    bill(conn, supplier, "BILL-502", 5_000, date(2026, 7, 1))
+
+    forecast = cashflow.summary(conn, date(2026, 6, 30))["forecast"]
+
+    assert [row["end_date"] for row in forecast] == [
+        date(2026, 6, 30),
+        date(2026, 7, 31),
+        date(2026, 8, 31),
+    ]
+    assert forecast[0]["invoices"] == []
+    assert forecast[0]["bills"] == []
+    assert {row["number"]: row["expected_date"] for row in forecast[1]["invoices"]} == {
+        "INV-501": date(2026, 7, 1),
+        "INV-502": date(2026, 7, 1),
+    }
+    assert [row["expected_date"] for row in forecast[1]["bills"]] == [
+        date(2026, 7, 1),
+        date(2026, 7, 1),
+    ]
+    assert [row["balance_cents"] for row in forecast] == [
+        100_000,
+        100_000 + 60_000 - 15_000,
+        100_000 + 60_000 - 15_000,
+    ]
+
+
+def test_each_forecast_month_end_adds_expected_invoices_and_subtracts_unpaid_bills(
+    conn,
+):
     customer = organization(conn, "Northwind")
     supplier = organization(conn, "Supplier Co")
     set_opening(conn, 1_000_000, date(2026, 1, 1))
@@ -547,10 +617,12 @@ def test_each_forecast_month_end_carries_everything_expected_up_to_it(conn):
         date(2026, 7, 31),
         date(2026, 8, 31),
     ]
+    # BILL-301's 10,000 leaves the account: the forecast subtracts it, the
+    # way the money-out bars and the solid balance line do.
     assert [row["balance_cents"] for row in payload["forecast"]] == [
-        1_040_000 + 50_000 + 10_000,
-        1_040_000 + 50_000 + 10_000 + 70_000,
-        1_040_000 + 50_000 + 10_000 + 70_000 + 90_000,
+        1_040_000 + 50_000 - 10_000,
+        1_040_000 + 50_000 - 10_000 + 70_000,
+        1_040_000 + 50_000 - 10_000 + 70_000 + 90_000,
     ]
     # INV-304 settled before today, so it adds nothing.
     assert [row["number"] for row in payload["forecast"][0]["invoices"]] == ["INV-301"]

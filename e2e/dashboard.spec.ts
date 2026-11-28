@@ -675,8 +675,21 @@ test("clicking a forecast month lists the invoices, bills and deals behind it", 
   request,
 }) => {
   const cash = await cashFlow(request);
-  expect(cash.forecast[0].invoices.length).toBeGreaterThan(0);
-  expect(cash.forecast[0].bills.length).toBeGreaterThan(0);
+  // Everything due today or earlier is expected from tomorrow, which on a
+  // month's last day is the next month: find the month each list lives in
+  // rather than assuming this month's end carries them.
+  const invoiceMonth = cash.forecast.findIndex(
+    (month) => month.invoices.length > 0,
+  );
+  expect(
+    invoiceMonth,
+    "an invoice is expected in some forecast month",
+  ).toBeGreaterThanOrEqual(0);
+  const billMonth = cash.forecast.findIndex((month) => month.bills.length > 0);
+  expect(
+    billMonth,
+    "a bill is expected in some forecast month",
+  ).toBeGreaterThanOrEqual(0);
   const dealMonth = cash.forecast.findIndex((month, index) =>
     cash.deals.some(
       (deal) =>
@@ -691,36 +704,45 @@ test("clicking a forecast month lists the invoices, bills and deals behind it", 
   await page.goto("/");
   const dots = page.locator(".forecast-dot");
   await expect(dots).toHaveCount(3);
-
-  // The first month: its invoices and bills.
-  await dots.nth(0).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toBeVisible();
-  await expect(
-    dialog.getByRole("heading", {
-      name: `Forecast for ${new Date(
-        `${cash.forecast[0].end_date}T00:00:00`,
-      ).toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      })}`,
-    }),
-  ).toBeVisible();
-  for (const invoice of cash.forecast[0].invoices) {
+  const heading = (index: number) =>
+    `Forecast for ${new Date(
+      `${cash.forecast[index].end_date}T00:00:00`,
+    ).toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    })}`;
+  const openMonth = async (index: number) => {
+    await dots.nth(index).click();
+    await expect(dialog).toBeVisible();
+    await expect(
+      dialog.getByRole("heading", { name: heading(index) }),
+    ).toBeVisible();
+  };
+  const closeDialog = async () => {
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await expect(dialog).toHaveCount(0);
+  };
+
+  // The month the invoices are in, and the month the bills are in.
+  await openMonth(invoiceMonth);
+  for (const invoice of cash.forecast[invoiceMonth].invoices) {
     await expect(dialog).toContainText(invoice.number);
     await expect(dialog).toContainText(usd(invoice.balance_cents));
   }
-  for (const bill of cash.forecast[0].bills) {
+  if (billMonth !== invoiceMonth) {
+    await closeDialog();
+    await openMonth(billMonth);
+  }
+  for (const bill of cash.forecast[billMonth].bills) {
     await expect(dialog).toContainText(bill.supplier);
     await expect(dialog).toContainText(usd(bill.total_cents));
   }
-  await dialog.getByRole("button", { name: "Close" }).click();
-  await expect(dialog).toHaveCount(0);
 
   // The month the band has deals in lists them behind it.
-  await dots.nth(dealMonth).click();
-  await expect(dialog).toBeVisible();
+  await closeDialog();
+  await openMonth(dealMonth);
   const start = dealMonth === 0 ? null : cash.forecast[dealMonth - 1].end_date;
   const deals = cash.deals.filter(
     (deal) =>
@@ -734,7 +756,7 @@ test("clicking a forecast month lists the invoices, bills and deals behind it", 
   }
 
   // A past month opens nothing.
-  await dialog.getByRole("button", { name: "Close" }).click();
+  await closeDialog();
   await page.locator(".cashflow-box .recharts-dot").first().click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
