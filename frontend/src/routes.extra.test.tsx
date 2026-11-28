@@ -129,6 +129,7 @@ beforeEach(async () => {
       due_soon: { total_cents: 0, count: 0, rows: [] },
       spending: [],
     },
+    cash_flow: { months: [], today_cents: null, forecast: [], deals: [] },
   });
   vi.mocked(api.deals.list).mockResolvedValue([]);
   vi.mocked(api.organizations.list).mockResolvedValue([]);
@@ -148,6 +149,8 @@ beforeEach(async () => {
     invoice_design: "classic",
     accent_color: "#073B4C",
     logo_content_type: null,
+    opening_balance_cents: null,
+    opening_balance_date: null,
     updated_by: null,
     updated_at: "2026-11-22T09:30:00+00:00",
   });

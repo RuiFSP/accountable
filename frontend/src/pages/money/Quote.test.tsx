@@ -63,6 +63,8 @@ const settings: CompanySettings = {
   accent_color: "#073B4C",
 
   logo_content_type: null,
+  opening_balance_cents: null,
+  opening_balance_date: null,
   updated_by: "priya@brightloop.example",
   updated_at: "2026-11-22T09:30:00+00:00",
 };

@@ -122,6 +122,8 @@ def test_schema_fields_match_the_data_model(engine):
         "accent_color",
         "logo_data",
         "logo_content_type",
+        "opening_balance_cents",
+        "opening_balance_date",
     ]
     assert [column["name"] for column in columns("products")] == [
         "id",
@@ -847,6 +849,51 @@ def test_the_settings_row_comes_with_a_design_and_its_logo(engine):
     assert row["accent_color"] == documents.DEFAULT_ACCENT_COLOR
     assert row["logo_content_type"] == "image/png"
     assert images.content_type_of(row["logo_data"]) == "image/png"
+
+
+def test_the_settings_row_carries_the_opening_cash_balance_pair(engine):
+    seed.ensure_seeded(engine)
+
+    with engine.connect() as conn:
+        row = (
+            conn.execute(
+                select(db.company_settings).where(db.company_settings.c.id == 1)
+            )
+            .mappings()
+            .one()
+        )
+
+    # Dated the day before the chart's first month, from this seed's own
+    # clock: whatever day the reset runs, the line starts before every bucket.
+    first_month = month_buckets.last_month_starts(date.today())[0]
+    assert row["opening_balance_date"] == first_month - timedelta(days=1)
+    assert row["opening_balance_date"] < first_month
+    assert row["opening_balance_cents"] == seed.SAMPLE_OPENING_BALANCE_CENTS
+
+
+def test_a_reset_restores_the_opening_cash_balance_pair(engine):
+    seed.ensure_seeded(engine)
+    with engine.begin() as conn:
+        conn.execute(
+            db.company_settings.update().values(
+                opening_balance_cents=None, opening_balance_date=None
+            )
+        )
+
+    seed.reset(engine)
+
+    with engine.connect() as conn:
+        row = (
+            conn.execute(
+                select(db.company_settings).where(db.company_settings.c.id == 1)
+            )
+            .mappings()
+            .one()
+        )
+    assert row["opening_balance_cents"] == seed.SAMPLE_OPENING_BALANCE_CENTS
+    assert row["opening_balance_date"] == (
+        month_buckets.last_month_starts(date.today())[0] - timedelta(days=1)
+    )
 
 
 def test_payments_are_spread_across_the_year_the_charts_show(engine):

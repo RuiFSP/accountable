@@ -5,6 +5,8 @@ import type {
   CompanySettingsInput,
   InvoiceDesign,
 } from "../api/client";
+import { formatUsd } from "./money";
+import { MAX_AMOUNT_CENTS } from "./tax";
 
 export interface SettingsForm {
   name: string;
@@ -18,6 +20,8 @@ export interface SettingsForm {
   invoicePrefix: string;
   invoiceDesign: InvoiceDesign;
   accentColor: string;
+  openingBalance: string;
+  openingBalanceDate: string;
 }
 
 export type SettingsInputResult =
@@ -36,6 +40,13 @@ export const ACCENT_INVALID =
   "The accent is a hex color: # followed by six digits.";
 export const ACCENT_CONTRAST =
   "The accent is too light to read on white. Choose a darker color.";
+// The pair rule and the amount limit are written exactly as the backend's
+// app/routes/company_settings.py writes them, so a refusal reads the same
+// whether the page or the API stops the save.
+export const OPENING_PAIR =
+  "The opening cash balance and its date must be filled in together.";
+export const OPENING_AMOUNT_RANGE =
+  "Keep the opening cash balance between -$21,474,836.47 and $21,474,836.47.";
 
 const MAX_TAX_RATE_THOUSANDTHS = 100_000;
 const MAX_PAYMENT_TERMS_DAYS = 365;
@@ -112,7 +123,28 @@ export function initialSettingsForm(settings: CompanySettings): SettingsForm {
     invoicePrefix: settings.invoice_prefix ?? "",
     invoiceDesign: settings.invoice_design,
     accentColor: settings.accent_color,
+    openingBalance:
+      settings.opening_balance_cents === null
+        ? ""
+        : formatUsd(settings.opening_balance_cents),
+    openingBalanceDate: settings.opening_balance_date ?? "",
   };
+}
+
+/**
+ * A signed amount for the opening cash balance, which may be negative for an
+ * overdraft. The settings form's own: `parseUsdToCents` stays positive-only,
+ * so a price or a payment can never take a minus.
+ */
+export function parseSignedUsdToCents(input: string): number | null {
+  const cleaned = input.replace(/[$,\s]/g, "");
+  const match = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(cleaned);
+  if (!match) {
+    return null;
+  }
+  const [, sign, dollars, fraction = ""] = match;
+  const cents = Number(dollars) * 100 + Number((fraction + "00").slice(0, 2));
+  return sign === "-" ? -cents : cents;
 }
 
 function optionalText(value: string): string | null {
@@ -137,6 +169,25 @@ function isPrefix(value: string | null): boolean {
     value === null ||
     (value.length <= MAX_PREFIX_LENGTH && PREFIX_PATTERN.test(value))
   );
+}
+
+/** The opening balance pair as the API's columns, or the rule it breaks. */
+function openingBalanceInput(
+  form: SettingsForm,
+): { cents: number | null; date: string | null } | { error: string } {
+  const amount = optionalText(form.openingBalance);
+  const day = optionalText(form.openingBalanceDate);
+  if ((amount === null) !== (day === null)) {
+    return { error: OPENING_PAIR };
+  }
+  if (amount === null) {
+    return { cents: null, date: null };
+  }
+  const cents = parseSignedUsdToCents(amount);
+  if (cents === null || Math.abs(cents) > MAX_AMOUNT_CENTS) {
+    return { error: OPENING_AMOUNT_RANGE };
+  }
+  return { cents, date: day };
 }
 
 /** The form as the API's input, or the first rule it breaks. */
@@ -171,6 +222,10 @@ export function settingsInput(form: SettingsForm): SettingsInputResult {
   if (!accentIsReadable(form.accentColor)) {
     return { error: ACCENT_CONTRAST };
   }
+  const opening = openingBalanceInput(form);
+  if ("error" in opening) {
+    return opening;
+  }
   return {
     input: {
       name,
@@ -184,6 +239,8 @@ export function settingsInput(form: SettingsForm): SettingsInputResult {
       invoice_prefix: invoicePrefix,
       invoice_design: form.invoiceDesign,
       accent_color: form.accentColor,
+      opening_balance_cents: opening.cents,
+      opening_balance_date: opening.date,
     },
   };
 }

@@ -22,6 +22,7 @@ import {
   type Payables,
   type SpendingMonth,
 } from "../api/client";
+import CashFlowChart from "../components/CashFlowChart";
 import KpiCard from "../components/KpiCard";
 import { ACTIVITY_COLORS } from "../lib/activity";
 import { BILL_CATEGORIES, CATEGORY_COLORS } from "../lib/bills";
@@ -114,21 +115,26 @@ function SpendingChart({ spending }: { spending: SpendingMonth[] }) {
 }
 
 /**
- * The Money section: what customers owe, the aging as bars and the payments
- * received, then what the business owes its suppliers and its spending.
+ * The Money section: the cash flow chart at the top, then what customers
+ * owe, the aging as bars and the payments received, then what the business
+ * owes its suppliers and its spending.
  */
 function MoneySection({
   money,
   payables,
+  cashFlow,
 }: {
   money: DashboardPayload["money"];
   payables: Payables;
+  cashFlow: DashboardPayload["cash_flow"];
 }) {
   const aging = agingRows(money);
   const payments = paymentMonths(money);
   return (
     <section className="money-section">
       <h2 className="money-title">Money</h2>
+
+      <CashFlowChart cashFlow={cashFlow} />
 
       <div className="money-group money-customers">
         <h3 className="money-group-title">What customers owe</h3>
@@ -501,7 +507,11 @@ export default function Dashboard() {
             </div>
           </section>
 
-          <MoneySection money={payload.money} payables={payload.payables} />
+          <MoneySection
+            money={payload.money}
+            payables={payload.payables}
+            cashFlow={payload.cash_flow}
+          />
 
           <div className="dashboard-lower">
             <section className="panel">

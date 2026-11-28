@@ -2,6 +2,7 @@ import { expect, type Page } from "@playwright/test";
 
 import {
   expectedRefusals,
+  isoDaysFromNow,
   resetSampleData,
   SIGNED_IN_AS,
   signIn,
@@ -224,6 +225,8 @@ test("the page and the API refuse out-of-range values and bad shapes", async ({
 const ACCENT_CONTRAST =
   "The accent is too light to read on white. Choose a darker color.";
 const NOT_AN_IMAGE = "The logo must really be a PNG or a JPEG image.";
+const OPENING_PAIR =
+  "The opening cash balance and its date must be filled in together.";
 
 test("the Documents section saves apart, and the sample follows the design and accent", async ({
   page,
@@ -326,4 +329,60 @@ test("an accent below 4.5:1 is refused with its message", async ({
   expect(settings.accent_color).toBe("#073B4C");
 
   expect(consoleErrors()).toEqual([]);
+});
+
+test("the opening cash balance and its date save, and half of the pair is refused", async ({
+  page,
+  request,
+}) => {
+  const consoleErrors = watchConsole(page);
+  await signIn(page);
+  await openSettings(page);
+
+  const openingDay = isoDaysFromNow(-45);
+  await page.getByLabel("Opening cash balance").fill("-2,500.50");
+  await page.getByLabel("Opening balance date").fill(openingDay);
+  await save(page);
+  await saved(page);
+
+  // The amount and the date survive a reload.
+  await page.reload();
+  await expect(page.getByLabel("Opening cash balance")).toHaveValue(
+    "-$2,500.50",
+  );
+  await expect(page.getByLabel("Opening balance date")).toHaveValue(openingDay);
+  const stored = (await (await request.get("/api/settings")).json()) as {
+    opening_balance_cents: number | null;
+    opening_balance_date: string | null;
+  };
+  expect(stored.opening_balance_cents).toBe(-250_050);
+  expect(stored.opening_balance_date).toBe(openingDay);
+
+  // Half the pair is refused on the page with the pair's message, nothing
+  // is stored, and what was typed stays on the form.
+  await page.getByLabel("Opening balance date").fill("");
+  await save(page);
+  await expect(page.getByRole("alert")).toHaveText(OPENING_PAIR);
+  await expect(page.getByLabel("Opening cash balance")).toHaveValue(
+    "-$2,500.50",
+  );
+  const unchanged = (await (
+    await request.get("/api/settings")
+  ).json()) as typeof stored;
+  expect(unchanged).toEqual(stored);
+
+  // Straight through the API, the same message and the same refusal.
+  const full = (await (await request.get("/api/settings")).json()) as Record<
+    string,
+    unknown
+  >;
+  const refusal = await request.put("/api/settings", {
+    data: { ...full, opening_balance_date: null },
+  });
+  expect(refusal.status()).toBe(400);
+  expect(((await refusal.json()) as { detail: string }).detail).toBe(
+    OPENING_PAIR,
+  );
+
+  expect(expectedRefusals(consoleErrors())).toEqual([]);
 });

@@ -29,6 +29,8 @@ const settings: CompanySettings = {
   invoice_design: "classic",
   accent_color: "#073B4C",
   logo_content_type: null,
+  opening_balance_cents: null,
+  opening_balance_date: null,
   updated_by: "priya@brightloop.example",
   updated_at: "2026-11-24T09:00:00Z",
 };

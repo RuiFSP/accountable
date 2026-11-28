@@ -75,6 +75,8 @@ const settings: CompanySettingsInput = {
   invoice_prefix: "INV-",
   invoice_design: "classic",
   accent_color: "#073B4C",
+  opening_balance_cents: null,
+  opening_balance_date: null,
 };
 
 const product: ProductInput = {

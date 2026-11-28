@@ -349,6 +349,8 @@ def payables(conn, today: date | None = None) -> dict:
 
 def dashboard_payload(conn, today: date | None = None) -> dict:
     """Everything the dashboard shows, in one round trip."""
+    from app import cashflow  # deferred: cashflow reads the figures shared here
+
     today = today or date.today()
     return {
         "won": won_summary(conn, today),
@@ -358,4 +360,5 @@ def dashboard_payload(conn, today: date | None = None) -> dict:
         "recent_activity": recent_activity(conn),
         "follow_ups": follow_ups(conn, today),
         "payables": payables(conn, today),
+        "cash_flow": cashflow.summary(conn, today),
     }

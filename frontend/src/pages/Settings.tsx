@@ -236,6 +236,30 @@ function SettingsForm({ settings, saved, onSaved, onEdit }: SettingsFormProps) {
           />
         </Field>
       </div>
+      <div className="form-row">
+        <Field
+          label="Opening cash balance"
+          hint="The cash at the end of that day; a minus for an overdraft."
+        >
+          <input
+            inputMode="decimal"
+            value={form.openingBalance}
+            onChange={(event) => update("openingBalance", event.target.value)}
+          />
+        </Field>
+        <Field
+          label="Opening balance date"
+          hint="The day the opening balance applies to."
+        >
+          <input
+            type="date"
+            value={form.openingBalanceDate}
+            onChange={(event) =>
+              update("openingBalanceDate", event.target.value)
+            }
+          />
+        </Field>
+      </div>
       {error ? (
         <p className="form-error" role="alert">
           {error}

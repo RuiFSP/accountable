@@ -14,6 +14,20 @@ def engine(tmp_path):
     db.metadata.create_all(test_engine)
 
     with test_engine.begin() as connection:
+        connection.execute(
+            db.company_settings.insert().values(
+                id=1,
+                name="Fixture Co",
+                tax_rate_thousandths=0,
+                payment_terms_days=30,
+                updated_by=None,
+                updated_at=datetime(2026, 1, 1, 9, 0),
+                invoice_design="classic",
+                accent_color="#073B4C",
+                opening_balance_cents=400_000,
+                opening_balance_date=date(2026, 1, 1),
+            )
+        )
         organization_id = db.inserted_id(
             connection.execute(
                 db.organizations.insert().values(
@@ -482,6 +496,7 @@ def test_dashboard_payload_holds_every_figure(conn):
         "recent_activity",
         "follow_ups",
         "payables",
+        "cash_flow",
     }
     assert payload["won"]["total_revenue_cents"] == 300_000
     assert payload["pipeline"]["count"] == 2
@@ -489,6 +504,35 @@ def test_dashboard_payload_holds_every_figure(conn):
     assert payload["recent_activity"][0]["description"] == "Newest note"
     assert payload["money"]["owed_cents"] == 180_000
     assert payload["payables"]["unpaid"] == {"total_cents": 166_999, "count": 5}
+
+
+def test_the_cash_flow_months_match_the_payments_and_the_spending_bills(conn):
+    payload = stats.dashboard_payload(conn, TODAY)
+    cash_flow = payload["cash_flow"]
+
+    assert len(cash_flow["months"]) == 12
+    payments = {row["month"]: row["cents"] for row in payload["money"]["payments"]}
+    spending = {
+        row["month"]: sum(row["categories"].values())
+        for row in payload["payables"]["spending"]
+    }
+    for month in cash_flow["months"]:
+        assert month["money_in_cents"] == payments[month["month"]], month["month"]
+        assert month["money_out_cents"] == spending[month["month"]], month["month"]
+
+
+def test_the_cash_flow_forecast_runs_through_three_month_ends(conn):
+    cash_flow = stats.dashboard_payload(conn, TODAY)["cash_flow"]
+
+    assert [row["end_date"] for row in cash_flow["forecast"]] == [
+        date(2026, 6, 30),
+        date(2026, 7, 31),
+        date(2026, 8, 31),
+    ]
+    # The fixture's settings row carries an opening pair, so the line and the
+    # forecast anchor both exist, and the line waits for the opening month.
+    assert cash_flow["months"][0]["balance_cents"] is None
+    assert cash_flow["today_cents"] is not None
 
 
 def test_dashboard_endpoint_serves_the_payload(client):
@@ -504,8 +548,10 @@ def test_dashboard_endpoint_serves_the_payload(client):
         "recent_activity",
         "follow_ups",
         "payables",
+        "cash_flow",
     }
     assert len(payload["won"]["months"]) == 12
     assert payload["pipeline"]["count"] > 0
     assert payload["recent_activity"]
     assert payload["payables"]["spending"]
+    assert len(payload["cash_flow"]["months"]) == 12

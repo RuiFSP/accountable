@@ -11,6 +11,9 @@ import {
   formatTaxRate,
   initialSettingsForm,
   NAME_REQUIRED,
+  OPENING_AMOUNT_RANGE,
+  OPENING_PAIR,
+  parseSignedUsdToCents,
   PAYMENT_TERMS_RANGE,
   PREFIX_INVALID,
   parseTaxRateToThousandths,
@@ -18,6 +21,7 @@ import {
   TAX_RATE_RANGE,
   type SettingsForm,
 } from "./settings";
+import { parseUsdToCents } from "./money";
 
 const brightloop: CompanySettings = {
   id: 1,
@@ -33,6 +37,8 @@ const brightloop: CompanySettings = {
   invoice_design: "classic",
   accent_color: "#073B4C",
   logo_content_type: null,
+  opening_balance_cents: null,
+  opening_balance_date: null,
   updated_by: "priya@brightloop.example",
   updated_at: "2026-11-22T09:30:00+00:00",
 };
@@ -113,7 +119,20 @@ describe("initialSettingsForm", () => {
       invoicePrefix: "INV-",
       invoiceDesign: "classic",
       accentColor: "#073B4C",
+      openingBalance: "",
+      openingBalanceDate: "",
     });
+  });
+
+  it("shows a saved opening balance as its signed amount", () => {
+    const filled = initialSettingsForm({
+      ...brightloop,
+      opening_balance_cents: -150_050,
+      opening_balance_date: "2026-01-31",
+    });
+
+    expect(filled.openingBalance).toBe("-$1,500.50");
+    expect(filled.openingBalanceDate).toBe("2026-01-31");
   });
 
   it("shows blanks for the optional values that are null", () => {
@@ -162,6 +181,8 @@ describe("settingsInput", () => {
       invoice_prefix: "INV-2",
       invoice_design: "classic",
       accent_color: "#073B4C",
+      opening_balance_cents: null,
+      opening_balance_date: null,
     });
   });
 
@@ -262,6 +283,69 @@ describe("settingsInput", () => {
     expect(errorOf(formWith({ paymentTerms: "400", quotePrefix: "!" }))).toBe(
       PAYMENT_TERMS_RANGE,
     );
+  });
+});
+
+describe("the opening cash balance pair", () => {
+  it("refuses half the pair with the backend's message, either way round", () => {
+    expect(errorOf(formWith({ openingBalance: "500" }))).toBe(OPENING_PAIR);
+    expect(errorOf(formWith({ openingBalanceDate: "2026-01-31" }))).toBe(
+      OPENING_PAIR,
+    );
+  });
+
+  it("carries a signed amount and the date to the API, or both blank", () => {
+    const signed = inputOf(
+      formWith({
+        openingBalance: "-1,234.56",
+        openingBalanceDate: "2026-01-31",
+      }),
+    );
+    expect(signed.opening_balance_cents).toBe(-123_456);
+    expect(signed.opening_balance_date).toBe("2026-01-31");
+
+    const blank = inputOf(
+      formWith({ openingBalance: "   ", openingBalanceDate: "" }),
+    );
+    expect(blank.opening_balance_cents).toBeNull();
+    expect(blank.opening_balance_date).toBeNull();
+  });
+
+  it("keeps the amount within the money columns' limit, negative included", () => {
+    const boundary = inputOf(
+      formWith({
+        openingBalance: "-$21,474,836.47",
+        openingBalanceDate: "2026-01-31",
+      }),
+    );
+    expect(boundary.opening_balance_cents).toBe(-2_147_483_647);
+
+    for (const amount of ["-$21,474,836.48", "2147483648", "not money"]) {
+      expect(
+        errorOf(
+          formWith({
+            openingBalance: amount,
+            openingBalanceDate: "2026-01-31",
+          }),
+        ),
+        amount,
+      ).toBe(OPENING_AMOUNT_RANGE);
+    }
+  });
+
+  it("parses a signed amount and refuses anything that is not one", () => {
+    expect(parseSignedUsdToCents("1234.56")).toBe(123_456);
+    expect(parseSignedUsdToCents("$1,234.56")).toBe(123_456);
+    expect(parseSignedUsdToCents("-$1,500")).toBe(-150_000);
+    expect(parseSignedUsdToCents("-0.05")).toBe(-5);
+    for (const amount of ["", "12.345", "five", "--5", "1-5"]) {
+      expect(parseSignedUsdToCents(amount), amount).toBeNull();
+    }
+  });
+
+  it("leaves parseUsdToCents refusing a minus, so prices and payments stay positive", () => {
+    expect(parseUsdToCents("-500")).toBeNull();
+    expect(parseUsdToCents("$500")).toBe(50_000);
   });
 });
 

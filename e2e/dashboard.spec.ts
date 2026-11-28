@@ -1,5 +1,6 @@
 import { expect } from "@playwright/test";
 
+import { monthDayLabel } from "../frontend/src/lib/charts";
 import { AGING_BUCKETS, agingBucket } from "../frontend/src/lib/invoice";
 import { isoDaysFromNow, resetSampleData, signIn, test } from "./helpers";
 
@@ -47,6 +48,7 @@ interface Bill {
   due_date: string;
   category: string;
   total_cents: number;
+  paid_date: string | null;
   status: "unpaid" | "overdue" | "paid";
 }
 
@@ -527,4 +529,284 @@ test("marking a bill paid moves the figures and its month's bar at once", async 
       .last()
       .locator('.spending-segment[data-category="Contractors"]'),
   ).not.toHaveCSS("height", "0px");
+});
+
+interface CashFlowPayload {
+  months: {
+    month: string;
+    money_in_cents: number;
+    money_out_cents: number;
+    balance_cents: number | null;
+  }[];
+  today_cents: number | null;
+  forecast: {
+    end_date: string;
+    balance_cents: number;
+    invoices: {
+      number: string;
+      expected_date: string;
+      balance_cents: number;
+    }[];
+    bills: {
+      supplier: string;
+      due_date: string;
+      expected_date: string;
+      total_cents: number;
+    }[];
+  }[];
+  deals: { name: string; expected_date: string; expected_cents: number }[];
+}
+
+async function cashFlow(
+  request: import("@playwright/test").APIRequestContext,
+): Promise<CashFlowPayload> {
+  const response = await request.get("/api/dashboard");
+  expect(response.ok()).toBe(true);
+  const payload = (await response.json()) as { cash_flow: CashFlowPayload };
+  return payload.cash_flow;
+}
+
+test("fresh sample data opens the Money section with a year of history and three forecast months", async ({
+  page,
+  request,
+}) => {
+  const cash = await cashFlow(request);
+  expect(cash.months).toHaveLength(12);
+  expect(cash.forecast).toHaveLength(3);
+
+  await page.goto("/");
+
+  const chart = page.locator(".cashflow-panel");
+  await expect(chart).toBeVisible();
+  await expect(chart.locator("svg")).toBeVisible();
+
+  // Every history month and every forecast month end is on the axis.
+  for (const month of cash.months) {
+    await expect(
+      chart.getByText(shortMonth(month.month), { exact: true }),
+    ).toBeVisible();
+  }
+  for (const month of cash.forecast) {
+    await expect(
+      chart.getByText(monthDayLabel(month.end_date), { exact: true }),
+    ).toBeVisible();
+  }
+
+  // The chart sits straight under the Money heading, above both halves.
+  const moneyY = (await page.locator(".money-title").boundingBox())!.y;
+  const chartBox = (await chart.boundingBox())!;
+  const customersY = (await page.locator(".money-customers").boundingBox())!.y;
+  const suppliersY = (await page.locator(".money-suppliers").boundingBox())!.y;
+  expect(chartBox.y).toBeGreaterThan(moneyY);
+  expect(chartBox.y).toBeLessThan(customersY);
+  expect(chartBox.y).toBeLessThan(suppliersY);
+});
+
+test("every past month's cash in and cash out match the payments and paid bills behind them", async ({
+  page,
+  request,
+}) => {
+  const cash = await cashFlow(request);
+  const invoices = (await (
+    await request.get("/api/invoices")
+  ).json()) as InvoiceRow[];
+  const received: ReceivedPayment[] = [];
+  for (const invoice of invoices) {
+    const detail = (await (
+      await request.get(`/api/invoices/${invoice.id}`)
+    ).json()) as { payments: { paid_on: string; amount_cents: number }[] };
+    received.push(...detail.payments);
+  }
+  const bills = await listBills(request);
+
+  const today = startOfToday();
+  const windowStart = new Date(today.getFullYear(), today.getMonth() - 11, 1);
+  const perMonth = paymentsByMonth(received, windowStart, today);
+  const windowKeys = new Set(perMonth.keys());
+  const paidBills = new Map<string, number>();
+  for (const bill of bills) {
+    if (!bill.paid_date) continue;
+    const key = bill.paid_date.slice(0, 7);
+    if (!windowKeys.has(key)) continue;
+    paidBills.set(key, (paidBills.get(key) ?? 0) + bill.total_cents);
+  }
+  expect(received.length).toBeGreaterThan(0);
+
+  // The payload's figures are the payments and the paid bills, to the cent.
+  for (const month of cash.months) {
+    expect(month.money_in_cents, month.month).toBe(
+      perMonth.get(month.month) ?? 0,
+    );
+    expect(month.money_out_cents, month.month).toBe(
+      paidBills.get(month.month) ?? 0,
+    );
+  }
+
+  // And the chart shows them: hover each history month and read its figures.
+  await page.goto("/");
+  const chart = page.locator(".cashflow-panel");
+  await expect(chart).toBeVisible();
+  // The Money section is below the fold: bring the chart into the viewport
+  // before pointing at it with the real mouse.
+  await chart.scrollIntoViewIfNeeded();
+  const surface = page.locator(".cashflow-box .recharts-surface");
+  await expect(surface).toBeVisible();
+  const box = (await surface.boundingBox())!;
+  const plotLeft = 52; // the YAxis' width, where the plot starts
+  const column = (box.width - plotLeft - 8) / 15;
+  for (const [index, month] of cash.months.entries()) {
+    await page.mouse.move(
+      box.x + plotLeft + (index + 0.5) * column,
+      box.y + box.height * 0.75,
+    );
+    const tooltip = page.locator(".cashflow-box .recharts-default-tooltip");
+    await expect(tooltip).toContainText(
+      `Money in: ${usd(month.money_in_cents)}`,
+    );
+    await expect(tooltip).toContainText(
+      `Money out: ${usd(month.money_out_cents)}`,
+    );
+    await expect(tooltip).toContainText(shortMonth(month.month));
+  }
+});
+
+test("clicking a forecast month lists the invoices, bills and deals behind it", async ({
+  page,
+  request,
+}) => {
+  const cash = await cashFlow(request);
+  expect(cash.forecast[0].invoices.length).toBeGreaterThan(0);
+  expect(cash.forecast[0].bills.length).toBeGreaterThan(0);
+  const dealMonth = cash.forecast.findIndex((month, index) =>
+    cash.deals.some(
+      (deal) =>
+        deal.expected_date <= month.end_date &&
+        (index === 0 || deal.expected_date > cash.forecast[index - 1].end_date),
+    ),
+  );
+  expect(dealMonth, "the band has a deal in some month").toBeGreaterThanOrEqual(
+    0,
+  );
+
+  await page.goto("/");
+  const dots = page.locator(".forecast-dot");
+  await expect(dots).toHaveCount(3);
+
+  // The first month: its invoices and bills.
+  await dots.nth(0).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await expect(
+    dialog.getByRole("heading", {
+      name: `Forecast for ${new Date(
+        `${cash.forecast[0].end_date}T00:00:00`,
+      ).toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      })}`,
+    }),
+  ).toBeVisible();
+  for (const invoice of cash.forecast[0].invoices) {
+    await expect(dialog).toContainText(invoice.number);
+    await expect(dialog).toContainText(usd(invoice.balance_cents));
+  }
+  for (const bill of cash.forecast[0].bills) {
+    await expect(dialog).toContainText(bill.supplier);
+    await expect(dialog).toContainText(usd(bill.total_cents));
+  }
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toHaveCount(0);
+
+  // The month the band has deals in lists them behind it.
+  await dots.nth(dealMonth).click();
+  await expect(dialog).toBeVisible();
+  const start = dealMonth === 0 ? null : cash.forecast[dealMonth - 1].end_date;
+  const deals = cash.deals.filter(
+    (deal) =>
+      deal.expected_date <= cash.forecast[dealMonth].end_date &&
+      (start === null || deal.expected_date > start),
+  );
+  expect(deals.length).toBeGreaterThan(0);
+  for (const deal of deals) {
+    await expect(dialog).toContainText(deal.name);
+    await expect(dialog).toContainText(usd(deal.expected_cents));
+  }
+
+  // A past month opens nothing.
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await page.locator(".cashflow-box .recharts-dot").first().click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("the likely deals switch adds the band without moving the forecast line", async ({
+  page,
+  request,
+}) => {
+  const cash = await cashFlow(request);
+  expect(cash.deals.length).toBeGreaterThan(0);
+
+  await page.goto("/");
+  const forecastPath = page
+    .locator(".cashflow-box .recharts-line")
+    .nth(1)
+    .locator("path")
+    .first();
+  const toggle = page.getByRole("switch", { name: "Likely deals" });
+  await expect(toggle).not.toBeChecked();
+  await expect(
+    page.locator('.cashflow-box path[fill="var(--color-cerulean)"]'),
+  ).toHaveCount(0);
+  const before = await forecastPath.getAttribute("d");
+  expect(before).toBeTruthy();
+
+  await toggle.click();
+
+  await expect(toggle).toBeChecked();
+  await expect(
+    page.locator('.cashflow-box path[fill="var(--color-cerulean)"]').first(),
+  ).toBeVisible();
+  // Criterion 4: the forecast line's values are exactly what they were.
+  expect(await forecastPath.getAttribute("d")).toBe(before);
+});
+
+test("clearing the opening pair leaves the bars with no line, and setting it brings the line back", async ({
+  page,
+}) => {
+  /** The line curves that actually carry values, not an empty placeholder. */
+  const drawnCurves = async (): Promise<number> =>
+    page
+      .locator(".cashflow-box path.recharts-line-curve")
+      .evaluateAll(
+        (paths) =>
+          paths.filter((path) => (path.getAttribute("d") ?? "").length > 0)
+            .length,
+      );
+
+  await page.goto("/");
+  await expect(page.locator(".cashflow-panel .recharts-bar")).toHaveCount(2);
+  expect(await drawnCurves()).toBe(2); // the balance line and the forecast
+
+  // Clear the pair on Settings: money in and money out, no balance line.
+  await page.goto("/settings");
+  await page.getByLabel("Opening cash balance").fill("");
+  await page.getByLabel("Opening balance date").fill("");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("status")).toHaveText("Saved.");
+
+  await page.goto("/");
+  await expect(page.locator(".cashflow-panel .recharts-bar")).toHaveCount(2);
+  expect(await drawnCurves()).toBe(0);
+  await expect(page.locator(".forecast-dot")).toHaveCount(0);
+
+  // Set it again and the line comes back.
+  await page.goto("/settings");
+  await page.getByLabel("Opening cash balance").fill("7,500");
+  await page.getByLabel("Opening balance date").fill(isoDaysFromNow(-45));
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("status")).toHaveText("Saved.");
+
+  await page.goto("/");
+  await expect(page.locator(".forecast-dot")).toHaveCount(3);
+  expect(await drawnCurves()).toBe(2);
 });
