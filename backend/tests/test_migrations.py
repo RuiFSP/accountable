@@ -334,6 +334,42 @@ def test_a_0005_database_upgrades_to_head_and_keeps_its_rows():
             assert table in inspect(engine).get_table_names()
 
 
+def test_a_0010_database_upgrades_to_0011_keeping_its_rows_with_no_opening_balance():
+    engine = create_engine("sqlite:///:memory:")
+    with engine.connect() as connection:
+        command.upgrade(alembic_config(connection=connection), "0010")
+    with engine.begin() as connection:
+        insert_one_of_each(connection)
+        connection.execute(
+            text(
+                "INSERT INTO company_settings "
+                "(id, name, tax_rate_thousandths, payment_terms_days, "
+                "updated_by, updated_at) "
+                "VALUES (1, 'Earlier Co', 0, 0, 'someone@example.com', "
+                "'2026-01-01 09:00:00')"
+            )
+        )
+
+    db.prepare(engine)
+
+    with engine.connect() as connection:
+        assert (
+            connection.execute(text("SELECT version_num FROM alembic_version")).scalar()
+            == head_revision()
+        )
+        assert (
+            connection.execute(text("SELECT COUNT(*) FROM organizations")).scalar() == 1
+        )
+        row = connection.execute(
+            text(
+                "SELECT name, opening_balance_cents, opening_balance_date "
+                "FROM company_settings WHERE id = 1"
+            )
+        ).one()
+    # The row keeps what it has and gains no opening balance.
+    assert row == ("Earlier Co", None, None)
+
+
 def test_the_migrations_have_one_head():
     script = ScriptDirectory.from_config(alembic_config())
     assert len(script.get_heads()) == 1

@@ -631,6 +631,58 @@ Both changes kept their own behaviour: every conflict was resolved as the union 
 
 **Check:** `npm run check` exits 0 — 1037 tests (395 backend, 517 frontend, 34 script, 91 end-to-end), backend coverage 98.13%, frontend 92.32% statements / 88.04% branches / 91.89% functions / 92.33% lines, gitleaks clean, Prettier/ESLint (the one pre-existing `DataTable.tsx` warning)/ruff/`ty` clean.
 
+## Cash flow, the spec written first (2026-11-28)
+
+- `docs/spec.md` updated ahead of the code to describe the product after `docs/changes/cash-flow/intent.md` merges: the problem and the summary gain the cash flow chart and its forecast, the out-of-scope list gains bank feeds and reconciling, what-if scenarios and predicting bills that haven't arrived, and the Dashboard and Company settings index lines name the chart and the opening balance.
+- `docs/specs/dashboard.md` gains the cash flow chart at the top of the Money section and decisions 24–26 (the chart and its balance line, where the forecast expects its money, the likely deals band); `company-settings.md` gains the opening cash balance fields and decision 27, decision 18's Brightloop values carry one and a settings row older than the change gains none; `look-and-feel.md` decision 28 puts the chart's marks on the brand's colors in order; `design.md` gains the two `company_settings` columns, the cash flow figures on `/dashboard`, the fields on `/settings` and the chart under Recharts; `running.md` carries the sample's opening balance.
+- No new area file: the chart is a dashboard feature, its fields belong to Company settings and its colors to Look and feel, each in the file that already holds that ground.
+
+## Cash flow (2026-11-28)
+
+Implementing `docs/changes/cash-flow/intent.md` through the six phases of `docs/changes/cash-flow/plan.md`.
+
+- **The opening balance pair.** `company_settings` gains `opening_balance_cents` and `opening_balance_date` (migration `0011`, revising `0010`; both columns land empty, so rows that predate the change gain no opening balance). `PUT /api/settings` and `lib/settings.ts` hold the both-or-neither rule with the same message text, the amount within the money columns' limit and negative for an overdraft, the date a plain calendar date; the form's signed parse is its own (`parseSignedUsdToCents`) so `parseUsdToCents` still refuses a minus on prices and payments. The two fields sit on the Settings form and save with the one Save.
+- **The month maths.** `months.py` gains `month_end` and `forecast_month_ends`: this month's end, then the next two — Jan 31 giving Jan 31, Feb 28, Mar 31.
+- **The figures.** New `backend/app/cashflow.py`: the 12 buckets' money in from `payments.paid_on` and money out from paid bills' `paid_date` to the cent; the balance line from the opening pair — the opening day's own cash included, the whole past since it, capped at today, no point before the opening month, negatives carried; the forecast's expected dates (an open invoice's unpaid balance on its due date shifted by that customer's signed average days late over their fully paid invoices, taking the all-customer average when they have none, a bill on its due date, nothing before tomorrow, nothing after the third month end); the per-month lists behind each forecast month; the likely deals as value × probability on close date plus the payment terms, carried once as the band's own data. `dashboard_payload` gains `cash_flow` beside the rest, on the one connection; `cashflow` imports `expected_revenue` from `stats` and `stats` defers its cashflow import, so the floor stays written once.
+- **The sample.** `_settings_row()` carries the pair dated the day before the chart's first month, read from the seed's own clock, so a reset starts the line before every bucket on whatever day it runs; a reset restores it.
+- **The chart.** `components/CashFlowChart.tsx` in one Recharts `ComposedChart`: sea green money in, marigold money out, the coral balance line stopping at today's balance and its dashed continuation over the three month ends (whose dots are focusable and open the shared `Modal` with the invoices, bills and deals already in the payload), the cerulean band stacked above the forecast behind a `role="switch"` toggle that is off on every load. The y-axis domain is fixed with the band's top in it whether the switch is on or not, so flipping it never moves the forecast line — the criterion-4 e2e pins the path's `d` before and after. `cashFlowRows` in `lib/charts.ts` maps the payload to the 12 history points plus one point per forecast end (labelled with its day), the last history point carrying today's balance as the dashed line's first point. Styles are the existing tokens only; no new dependency.
+- What the full check found: `menu.spec.ts`'s dark-mode test counted three `.chart-box svg` elements on the dashboard and the cash flow chart is the fourth — updated to four. A turn-end `check:quick` also failed once with its output buffer already full and the failing line cut off; the timing matches a Vitest worker missing the 60s start handshake under two concurrent check runs, and three runs since (standalone `vitest --coverage`, `check:quick`, and the full check) are green.
+
+Proof: `npm run check` exits 0 — 1068 tests (400 backend, 538 frontend, 34 script, 96 end-to-end), backend coverage 98.18%, frontend 92.59% statements / 87.76% branches / 92.33% functions / 92.59% lines, gitleaks clean, Prettier/ESLint (the one pre-existing `DataTable.tsx` warning)/ruff/`ty` clean.
+
+## Cash flow ui-check fixes (2026-11-28)
+
+The ui-check agent checked the pages this change adds or changes, signed in: the dashboard's cash flow chart and the Settings pair, light and dark (report and screenshots in `.playwright-mcp/`). Broken findings: none; console clean; the chart's arithmetic checked out against the API and the KPIs line for line (the Nov 30 forecast dot is today's balance + the four aging invoices + the three overdue bills to the cent). Three findings, all fixed:
+
+- **Two raw colours on the chart (spec mismatch).** The hover ring around the active dot was Recharts' default `#fff` and the tooltip cursor `#ccc` — the only marks on the panel outside the tokens. The dot now rings with `var(--color-panel)` around `var(--color-coral)` and the cursor draws with `var(--color-ink-muted)` (look-and-feel decision 28: *in both modes and with no new color*), pinned in `CashFlowChart.test.tsx`'s hover test.
+- **The cash flow tooltip wasn't announced (spec mismatch).** It now carries `role="status" aria-live="assertive"` like the other three charts' tooltips (dashboard decision 24: *the same tooltips the other charts use*), asserted alongside the same test.
+- **The three older charts' tooltips showed raw field names (off-brand).** `revenueCents`, `deals …` and `cents` became `Revenue`, `Deals` and `Received` through the series' `name` — the brand Tone's plain business English. Pinned by a new `Dashboard.test.tsx` test that hovers each chart.
+
+Proof: `npm run check` exits 0 after the fixes — 1069 tests (400 backend, 539 frontend, 34 script, 96 end-to-end), backend coverage 98.18%, frontend 92.73% statements / 87.76% branches / 92.7% functions / 92.73% lines, gitleaks clean, Prettier/ESLint (the one pre-existing `DataTable.tsx` warning)/ruff/`ty` clean.
+
+## Cash flow review fixes (2026-11-28)
+
+The review's three Important findings, fixed:
+
+- **Unpaid bills were added to the forecast.** `_forecast_rows` carried each forecast month's bills onto the balance, so the dashed line rose on money that still has to leave, against the solid line and the money-out bars that subtract paid bills. It now subtracts them. `test_cashflow.py` pins the direction — each month end is today's balance plus the invoices expected and less the bills — and dashboard decisions 24 and 25 say so. The ui-check arithmetic recorded above (today's balance + the four aging invoices + the three overdue bills) was written under the old sign; the corrected rule is today's balance + the invoices, less the bills.
+- **An opening balance dated after today drew cash before its date.** If the date was later that month, the current month's point and today's balance were the opening amount itself, and the forecast ran from it; if it was in a later month, the line was empty but the forecast still ran. The pair now takes effect from its own day: until then the chart shows money in and out, no balance line and no forecast, the same as with no pair. Decision 24 and company-settings decision 27 record the rule, and `test_cashflow.py` pins both shapes.
+- **The forecast-month e2e test failed on a month's last day.** It assumed this month's end always carried invoices and bills, but anything due today or earlier is expected from tomorrow, which on a month's last day is next month. The test now finds the month each list lives in from the payload; `test_cashflow.py` pins the month-end shape with a fixed date.
+
+The plan's proof list and `design.md` now say the forecast subtracts the bills and that a future-dated pair waits for its day.
+
+Proof: `npm run check` exits 0 — 1072 tests (403 backend, 539 frontend, 34 script, 96 end-to-end), backend coverage 98.14%, frontend 92.73% statements / 87.76% branches / 92.7% functions / 92.73% lines, gitleaks clean, Prettier/ESLint (the one pre-existing `DataTable.tsx` warning)/ruff/`ty` clean.
+
+## Merging main into cash-flow (2026-11-28)
+
+Both changes kept their own behaviour: the conflicts were where each side had reshaped the dashboard's Money section, so the newer layout stays and the chart joins it.
+
+- **The Money section.** Main's one panel holding both halves side by side is kept; the cash flow chart now opens it, above the halves, on a quiet card in the page's own color like the four visuals below. Main's Dashboard tests stay, cash flow's chart-position and chart-figures tests join them, and the stylesheet keeps the chart's own styles while dropping the old stacked halves' margin.
+- **The specs.** `dashboard.md` keeps main's decision 8, extended to open with the chart, and gains decisions 24–26; the summary names the chart. `company-settings.md` keeps main's Documents bullet and gains the opening balance bullet; `design.md` keeps main's deal-value lock and shared renderer wording with cash flow's fields and figures; `running.md` keeps the one-story sample paragraph and adds the sample's opening balance; `look-and-feel.md` names the chart in its one-panel sentence beside decision 28.
+- **`docs/STATUS.md`.** Main's six sections keep their order, then cash flow's four.
+- **The dark-mode dashboard captures were regenerated, not chosen.** Neither side's PNGs showed the merged page — main's lacked the chart, the branch's showed the old stacked layout. `npm run test:e2e -- screenshots.spec.ts` retook both from the merged code; the pipeline captures were unchanged.
+
+**Check:** `npm run check` exits 0 — 1098 tests (424 backend, 543 frontend, 34 script, 97 end-to-end), backend coverage 98.11%, frontend 92.73% statements / 87.91% branches / 92.7% functions / 92.73% lines, gitleaks clean, Prettier/ESLint (the one pre-existing `DataTable.tsx` warning)/ruff/`ty` clean.
+
 ## Not started
 
 - The rest of `docs/spec.md`'s Out of scope list: roles and permissions, a phone layout, AI features, integrations, currencies other than US dollars, reports beyond the dashboard, tags and custom fields, changing the pipeline stages, import/export, more than one tax rate, and the other items listed there.

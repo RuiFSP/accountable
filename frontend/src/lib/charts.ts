@@ -3,6 +3,8 @@
 import type {
   AgingRow,
   BillCategory,
+  CashFlow,
+  CashFlowForecastMonth,
   DashboardPayload,
   PaymentPoint,
   Stage,
@@ -33,6 +35,15 @@ export function monthYearLabel(month: string): string {
   return new Date(year, monthNumber - 1, 1).toLocaleDateString("en-US", {
     month: "short",
     year: "numeric",
+  });
+}
+
+/** "Nov 30" for a forecast month end, which shares no label with the buckets. */
+export function monthDayLabel(isoDate: string): string {
+  const [year, month, day] = isoDate.slice(0, 10).split("-").map(Number);
+  return new Date(year, month - 1, day).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
   });
 }
 
@@ -125,4 +136,55 @@ export function spendingBars(
       share: row.categories[category] / tallest,
     })),
   }));
+}
+
+/** One point the cash flow chart draws: a history month or a forecast end. */
+export interface CashFlowPoint {
+  label: string;
+  moneyInCents: number | null;
+  moneyOutCents: number | null;
+  balanceCents: number | null;
+  /** Where the dashed forecast runs: today's balance on the last history
+   * month, then each forecast month end's balance. Null where none is drawn. */
+  forecastCents: number | null;
+  /** The forecast month behind this point — the lists a click opens — and
+   * null on every history month, so a past month opens nothing. */
+  forecast: CashFlowForecastMonth | null;
+}
+
+/**
+ * The cash flow payload → the chart's points in order: the 12 months of
+ * history with their bars and balance, then one point per forecast month end
+ * labelled with the day it falls on. The dashed forecast starts at today's
+ * balance on the last history month and is absent when there is no pair.
+ */
+export function cashFlowRows(payload: CashFlow): CashFlowPoint[] {
+  const history: CashFlowPoint[] = payload.months.map((month) => ({
+    label: monthLabel(month.month),
+    moneyInCents: month.money_in_cents,
+    moneyOutCents: month.money_out_cents,
+    balanceCents: month.balance_cents,
+    forecastCents: null,
+    forecast: null,
+  }));
+  if (payload.today_cents === null || payload.forecast.length === 0) {
+    return history;
+  }
+  const anchor = history[history.length - 1];
+  const forecastRows: CashFlowPoint[] = payload.forecast.map((month) => ({
+    label: monthDayLabel(month.end_date),
+    moneyInCents: null,
+    moneyOutCents: null,
+    balanceCents: null,
+    forecastCents: month.balance_cents,
+    forecast: month,
+  }));
+  if (!anchor) {
+    return forecastRows;
+  }
+  return [
+    ...history.slice(0, -1),
+    { ...anchor, forecastCents: payload.today_cents },
+    ...forecastRows,
+  ];
 }

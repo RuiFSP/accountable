@@ -2,12 +2,12 @@
 
 import base64
 import re
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
 
-from app import auth, db, documents, images
+from app import auth, db, documents, images, tax
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
@@ -23,10 +23,18 @@ PREFIX_INVALID = "A prefix can be at most 10 characters of letters, digits and h
 DESIGN_INVALID = "The invoice design is Classic, Modern or Compact."
 ACCENT_INVALID = "The accent is a hex color: # followed by six digits."
 ACCENT_CONTRAST = "The accent is too light to read on white. Choose a darker color."
+OPENING_PAIR = "The opening cash balance and its date must be filled in together."
+OPENING_AMOUNT_RANGE = (
+    "Keep the opening cash balance between -$21,474,836.47 and $21,474,836.47."
+)
+OPENING_DATE_INVALID = (
+    "The opening balance date must be a plain calendar date, such as 2026-11-01."
+)
 
 EMAIL_PATTERN = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 PREFIX_PATTERN = re.compile(r"[A-Za-z0-9-]+")
 HEX_PATTERN = re.compile(r"#[0-9A-Fa-f]{6}")
+DATE_PATTERN = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
 class CompanySettingsIn(BaseModel):
@@ -41,6 +49,8 @@ class CompanySettingsIn(BaseModel):
     invoice_prefix: str | None = None
     invoice_design: str = documents.DEFAULT_INVOICE_DESIGN
     accent_color: str = documents.DEFAULT_ACCENT_COLOR
+    opening_balance_cents: int | None = None
+    opening_balance_date: str | None = None
 
 
 class LogoIn(BaseModel):
@@ -74,6 +84,31 @@ def _accent(value: str) -> str:
     return value
 
 
+def _opening_day(value: str | None) -> date | None:
+    """The date the pair applies to: blank is nothing, anything else a calendar date."""
+    day = _text(value)
+    if day is None:
+        return None
+    if not DATE_PATTERN.fullmatch(day):
+        raise HTTPException(status_code=400, detail=OPENING_DATE_INVALID)
+    try:
+        return date.fromisoformat(day)
+    except ValueError:
+        raise HTTPException(status_code=400, detail=OPENING_DATE_INVALID) from None
+
+
+def _opening_pair(payload: CompanySettingsIn) -> tuple[int | None, date | None]:
+    """The opening balance pair: both filled or both blank, the amount signed
+    and within the money columns' limit (company-settings decision 27)."""
+    cents = payload.opening_balance_cents
+    day = _opening_day(payload.opening_balance_date)
+    if (cents is None) != (day is None):
+        raise HTTPException(status_code=400, detail=OPENING_PAIR)
+    if cents is not None and abs(cents) > tax.MAX_AMOUNT_CENTS:
+        raise HTTPException(status_code=400, detail=OPENING_AMOUNT_RANGE)
+    return cents, day
+
+
 def _checked(payload: CompanySettingsIn) -> dict:
     """Every field trimmed and checked with the same rules the page applies."""
     name = payload.name.strip()
@@ -88,6 +123,10 @@ def _checked(payload: CompanySettingsIn) -> dict:
         raise HTTPException(status_code=400, detail=PAYMENT_TERMS_RANGE)
     if payload.invoice_design not in documents.INVOICE_DESIGNS:
         raise HTTPException(status_code=400, detail=DESIGN_INVALID)
+    quote_prefix = _prefix(payload.quote_prefix)
+    invoice_prefix = _prefix(payload.invoice_prefix)
+    accent = _accent(payload.accent_color)
+    opening_cents, opening_day = _opening_pair(payload)
     return {
         "name": name,
         "address": _text(payload.address),
@@ -96,10 +135,12 @@ def _checked(payload: CompanySettingsIn) -> dict:
         "tax_label": _text(payload.tax_label),
         "tax_rate_thousandths": payload.tax_rate_thousandths,
         "payment_terms_days": payload.payment_terms_days,
-        "quote_prefix": _prefix(payload.quote_prefix),
-        "invoice_prefix": _prefix(payload.invoice_prefix),
+        "quote_prefix": quote_prefix,
+        "invoice_prefix": invoice_prefix,
         "invoice_design": payload.invoice_design,
-        "accent_color": _accent(payload.accent_color),
+        "accent_color": accent,
+        "opening_balance_cents": opening_cents,
+        "opening_balance_date": opening_day,
     }
 
 

@@ -14,6 +14,7 @@ import {
   ACCENT_CONTRAST,
   EMAIL_INVALID,
   NAME_REQUIRED,
+  OPENING_PAIR,
   TAX_RATE_RANGE,
 } from "../lib/settings";
 import Settings from "./Settings";
@@ -44,6 +45,8 @@ const brightloop: CompanySettings = {
   invoice_design: "classic",
   accent_color: "#073B4C",
   logo_content_type: null,
+  opening_balance_cents: null,
+  opening_balance_date: null,
   updated_by: "priya@brightloop.example",
   updated_at: "2026-11-22T09:30:00+00:00",
 };
@@ -60,6 +63,8 @@ const input = {
   invoice_prefix: "INV-",
   invoice_design: "classic",
   accent_color: "#073B4C",
+  opening_balance_cents: null,
+  opening_balance_date: null,
 };
 
 function renderPage() {
@@ -315,6 +320,60 @@ describe("Settings page", () => {
     change("Phone", "+1 555 0111");
 
     expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("loads the opening balance pair from the payload and saves it with the details", async () => {
+    vi.mocked(api.settings.get).mockResolvedValue({
+      ...brightloop,
+      opening_balance_cents: 150_000,
+      opening_balance_date: "2026-01-31",
+    });
+    renderPage();
+
+    await screen.findByLabelText("Company name");
+    expect(field("Opening cash balance").value).toBe("$1,500");
+    expect(field("Opening balance date").value).toBe("2026-01-31");
+
+    change("Opening cash balance", "-2,000.50");
+    change("Opening balance date", "2026-02-01");
+    fireEvent.click(saveButton());
+
+    await waitFor(() =>
+      expect(api.settings.save).toHaveBeenCalledWith({
+        ...input,
+        opening_balance_cents: -200_050,
+        opening_balance_date: "2026-02-01",
+      }),
+    );
+    expect((await screen.findByRole("status")).textContent).toBe("Saved.");
+    expect(field("Opening cash balance").value).toBe("-$2,000.50");
+    expect(field("Opening balance date").value).toBe("2026-02-01");
+  });
+
+  it("shows the pair rule's message and keeps what was typed", async () => {
+    renderPage();
+    await screen.findByLabelText("Company name");
+
+    change("Opening cash balance", "500");
+    fireEvent.click(saveButton());
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(OPENING_PAIR);
+    expect(field("Opening cash balance").value).toBe("500");
+    expect(api.settings.save).not.toHaveBeenCalled();
+  });
+
+  it("shows what the server stored when a save changes nothing", async () => {
+    vi.mocked(api.settings.save).mockResolvedValue(brightloop);
+    renderPage();
+    await screen.findByLabelText("Company name");
+
+    fireEvent.click(saveButton());
+
+    expect((await screen.findByRole("status")).textContent).toBe("Saved.");
+    expect(meta().textContent).toContain("priya@brightloop.example");
+    expect(meta().textContent).toContain(formatDateTime(brightloop.updated_at));
+    expect(field("Opening balance date").value).toBe("");
   });
 });
 

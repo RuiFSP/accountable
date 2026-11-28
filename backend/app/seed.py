@@ -29,6 +29,10 @@ def _teammate_email(teammate_id: str) -> str:
 LOGO_PATH = Path(__file__).parent / "assets" / "brightloop-logo.png"
 """The sample company's mark, the one the invoices carry."""
 
+SAMPLE_OPENING_BALANCE_CENTS = 2_500_000
+"""Brightloop's opening cash balance: enough that the sample's balance line
+opens the year above zero once the year's payments and paid bills are added."""
+
 # The organizations that carry an invoice, with the block of text their
 # invoices are addressed to.
 BILLING_ADDRESSES = {
@@ -124,7 +128,13 @@ WON_STORY: list[
 
 
 def _settings_row() -> dict:
-    """Brightloop's details, last changed by Priya two days before the seed runs."""
+    """Brightloop's details, last changed by Priya two days before the seed runs.
+
+    The opening cash balance is dated the day before the chart's first month,
+    read from this seed's own clock, so a reset starts the balance line just
+    before every bucket the chart shows (company-settings decision 18).
+    """
+    first_month = month_buckets.last_month_starts(date.today())[0]
     return {
         "id": 1,
         "name": "Brightloop",
@@ -138,6 +148,8 @@ def _settings_row() -> dict:
         "invoice_prefix": "INV-",
         "invoice_design": documents.DEFAULT_INVOICE_DESIGN,
         "accent_color": documents.DEFAULT_ACCENT_COLOR,
+        "opening_balance_cents": SAMPLE_OPENING_BALANCE_CENTS,
+        "opening_balance_date": first_month - timedelta(days=1),
         "logo_data": LOGO_PATH.read_bytes(),
         "logo_content_type": images.content_type_of(LOGO_PATH.read_bytes()),
         "updated_by": _teammate_email("priya"),

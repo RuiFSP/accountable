@@ -124,6 +124,11 @@ company_settings = Table(
     Column("accent_color", String, nullable=False),
     Column("logo_data", LargeBinary),
     Column("logo_content_type", String),
+    # Added by 0011, which can only append them: the cash flow chart's start —
+    # a whole-cent amount, negative for an overdraft, and the plain calendar
+    # date it applies to. Both stay empty for a row that predates the change.
+    Column("opening_balance_cents", Integer),
+    Column("opening_balance_date", Date),
 )
 
 products = Table(
@@ -321,7 +326,7 @@ def _unversioned_revision(engine: Engine) -> str | None:
     gets 0002, one with products but not the settings table gets 0003, one
     carrying the settings table gets 0004, one with the number counters gets
     0005, one with the quotes tables gets 0006, one carrying the bills table
-    gets 0007, and one with the invoice tables gets 0008, 0009 or 0010 by which
+    gets 0007, and one with the invoice tables gets 0008 to 0011 by which
     of the later columns landed. Stamping head would let a database skip a
     migration it still needs.
     """
@@ -330,7 +335,10 @@ def _unversioned_revision(engine: Engine) -> str | None:
     if not tables or "alembic_version" in tables or "organizations" not in tables:
         return None
     if "invoices" in tables:
-        if "invoice_design" in _column_names(inspector, "company_settings"):
+        settings_columns = _column_names(inspector, "company_settings")
+        if "opening_balance_cents" in settings_columns:
+            return "0011"
+        if "invoice_design" in settings_columns:
             return "0010"
         if "billing_address" in _column_names(inspector, "organizations"):
             return "0009"

@@ -1,16 +1,19 @@
 import { describe, expect, it } from "vitest";
 
-import type { DashboardPayload } from "../api/client";
+import type { CashFlow, DashboardPayload } from "../api/client";
 import { BILL_CATEGORIES, CATEGORY_COLORS } from "./bills";
 import {
   agingRows,
+  cashFlowRows,
   chartMonths,
   funnelBars,
+  monthDayLabel,
   monthLabel,
   monthYearLabel,
   paymentMonths,
   spendingBars,
 } from "./charts";
+import { formatUsd } from "./money";
 
 const twelveMonths = [
   "2025-07",
@@ -244,5 +247,113 @@ describe("spendingBars", () => {
         bar.segments.every((segment) => segment.share === 0),
       ),
     ).toBe(true);
+  });
+});
+
+const cashFlow: CashFlow = {
+  months: twelveMonths.map((month, index) => ({
+    month,
+    money_in_cents: 10_000 + index,
+    money_out_cents: 4_000 + index,
+    balance_cents: index < 2 ? null : -195_000,
+  })),
+  today_cents: 200_000,
+  forecast: [
+    {
+      end_date: "2026-07-31",
+      balance_cents: 250_000,
+      invoices: [
+        {
+          number: "INV-0042",
+          expected_date: "2026-07-05",
+          balance_cents: 90_000,
+        },
+      ],
+      bills: [
+        {
+          supplier: "Vantage Software",
+          due_date: "2026-07-10",
+          expected_date: "2026-07-10",
+          total_cents: 15_000,
+        },
+      ],
+    },
+    { end_date: "2026-08-31", balance_cents: 260_000, invoices: [], bills: [] },
+    { end_date: "2026-09-30", balance_cents: 270_000, invoices: [], bills: [] },
+  ],
+  deals: [],
+};
+
+describe("cashFlowRows", () => {
+  it("keeps the 12 months in order with their labels and their cents", () => {
+    const rows = cashFlowRows(cashFlow);
+
+    expect(rows).toHaveLength(15);
+    expect(rows.slice(0, 12).map((row) => row.label)).toEqual([
+      "Jul",
+      "Aug",
+      "Sep",
+      "Oct",
+      "Nov",
+      "Dec",
+      "Jan",
+      "Feb",
+      "Mar",
+      "Apr",
+      "May",
+      "Jun",
+    ]);
+    expect(rows[0]).toEqual({
+      label: "Jul",
+      moneyInCents: 10_000,
+      moneyOutCents: 4_000,
+      balanceCents: null,
+      forecastCents: null,
+      forecast: null,
+    });
+    expect(rows[11].moneyInCents).toBe(10_000 + 11);
+  });
+
+  it("starts the forecast at today's balance and carries each month's list", () => {
+    const rows = cashFlowRows(cashFlow);
+
+    expect(rows[11].forecastCents).toBe(200_000);
+    expect(rows[11].forecast).toBeNull();
+    expect(rows[12]).toEqual({
+      label: "Jul 31",
+      moneyInCents: null,
+      moneyOutCents: null,
+      balanceCents: null,
+      forecastCents: 250_000,
+      forecast: cashFlow.forecast[0],
+    });
+    expect(rows[14].label).toBe("Sep 30");
+    expect(rows[14].forecastCents).toBe(270_000);
+  });
+
+  it("keeps a negative balance a number that formats below zero", () => {
+    const rows = cashFlowRows(cashFlow);
+
+    expect(rows[2].balanceCents).toBe(-195_000);
+    expect(formatUsd(rows[2].balanceCents ?? 0)).toBe("-$1,950");
+  });
+
+  it("draws no forecast at all without an opening pair", () => {
+    const rows = cashFlowRows({
+      ...cashFlow,
+      today_cents: null,
+      forecast: [],
+    });
+
+    expect(rows).toHaveLength(12);
+    expect(rows.every((row) => row.forecastCents === null)).toBe(true);
+    expect(rows.every((row) => row.forecast === null)).toBe(true);
+  });
+});
+
+describe("monthDayLabel", () => {
+  it("labels a forecast month end with its day", () => {
+    expect(monthDayLabel("2026-12-31")).toBe("Dec 31");
+    expect(monthDayLabel("2027-01-31")).toBe("Jan 31");
   });
 });

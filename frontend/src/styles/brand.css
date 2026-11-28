@@ -1295,6 +1295,62 @@ textarea:focus-visible {
   color: var(--color-ink-muted);
 }
 
+/* The cash flow chart opens the section on a quiet card in the page's own
+   color, like the four visuals inside the two halves. */
+.money-section .cashflow-panel {
+  margin-bottom: 24px;
+  padding: 20px;
+  background: var(--color-page);
+  box-shadow: none;
+}
+
+/* The chart's head holds its title and the likely-deals switch, and the
+   marks take the brand's chart colors. */
+.cashflow-panel .cashflow-box {
+  height: 300px;
+}
+
+.cashflow-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.cashflow-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cashflow-switch input {
+  accent-color: var(--color-sea-green-ink);
+}
+
+/* The forecast month ends that open their list behind them. */
+.forecast-dot {
+  cursor: pointer;
+}
+
+.forecast-lists {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.forecast-list h3 {
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-ink-muted);
+}
+
+.forecast-list .link-list {
+  margin-top: 4px;
+}
+
 .money-halves {
   display: grid;
   grid-template-columns: 1fr 1fr;

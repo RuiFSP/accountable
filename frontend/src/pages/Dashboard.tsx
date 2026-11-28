@@ -22,6 +22,7 @@ import {
   type Payables,
   type SpendingMonth,
 } from "../api/client";
+import CashFlowChart from "../components/CashFlowChart";
 import KpiCard from "../components/KpiCard";
 import { ACTIVITY_COLORS } from "../lib/activity";
 import { BILL_CATEGORIES, CATEGORY_COLORS } from "../lib/bills";
@@ -114,16 +115,18 @@ function SpendingChart({ spending }: { spending: SpendingMonth[] }) {
 }
 
 /**
- * The Money section, one panel with both halves side by side: what customers
- * owe on the left, what the business owes its suppliers on the right, their
- * rows lined up across the section.
+ * The Money section, one panel: the cash flow chart at the top, then both
+ * halves side by side — what customers owe on the left, what the business owes
+ * its suppliers on the right, their rows lined up across the section.
  */
 function MoneySection({
   money,
   payables,
+  cashFlow,
 }: {
   money: DashboardPayload["money"];
   payables: Payables;
+  cashFlow: DashboardPayload["cash_flow"];
 }) {
   const aging = agingRows(money);
   const payments = paymentMonths(money);
@@ -135,6 +138,8 @@ function MoneySection({
           What customers owe and what we owe suppliers
         </p>
       </div>
+
+      <CashFlowChart cashFlow={cashFlow} />
 
       <div className="money-halves">
         <div className="money-group money-customers">
@@ -213,6 +218,7 @@ function MoneySection({
                   <Line
                     type="monotone"
                     dataKey="cents"
+                    name="Received"
                     stroke="var(--color-sea-green)"
                     strokeWidth={2.5}
                     dot={{ r: 3, fill: "var(--color-sea-green)" }}
@@ -405,6 +411,7 @@ export default function Dashboard() {
                     <Area
                       type="monotone"
                       dataKey="revenueCents"
+                      name="Revenue"
                       stroke="var(--color-sea-green)"
                       strokeWidth={2.5}
                       fill="var(--color-sea-green)"
@@ -491,12 +498,10 @@ export default function Dashboard() {
                     tick={AXIS_TICK}
                     allowDecimals={false}
                   />
-                  <Tooltip
-                    formatter={(value) => `${value} deals`}
-                    contentStyle={TOOLTIP_STYLE}
-                  />
+                  <Tooltip contentStyle={TOOLTIP_STYLE} />
                   <Bar
                     dataKey="deals"
+                    name="Deals"
                     fill="var(--color-cerulean)"
                     radius={[4, 4, 0, 0]}
                   />
@@ -505,7 +510,11 @@ export default function Dashboard() {
             </div>
           </section>
 
-          <MoneySection money={payload.money} payables={payload.payables} />
+          <MoneySection
+            money={payload.money}
+            payables={payload.payables}
+            cashFlow={payload.cash_flow}
+          />
 
           <div className="dashboard-lower">
             <section className="panel">

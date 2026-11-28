@@ -83,6 +83,9 @@ export interface CompanySettings {
   accent_color: string;
   /** What the uploaded logo is; its bytes are served at /api/settings/logo. */
   logo_content_type: string | null;
+  /** The cash the cash flow chart's line starts from: a pair, both or neither. */
+  opening_balance_cents: number | null;
+  opening_balance_date: string | null;
   updated_by: string | null;
   /** An ISO timestamp with an offset. */
   updated_at: string;
@@ -141,6 +144,8 @@ export interface CompanySettingsInput {
   invoice_prefix: string | null;
   invoice_design: InvoiceDesign;
   accent_color: string;
+  opening_balance_cents: number | null;
+  opening_balance_date: string | null;
 }
 
 /** An uploaded logo: its bytes travel base64, its type decided from them. */
@@ -378,6 +383,57 @@ export interface Payables {
   spending: SpendingMonth[];
 }
 
+/** One month of the cash flow chart: money in, money out, the balance line. */
+export interface CashFlowMonth {
+  month: string;
+  money_in_cents: number;
+  money_out_cents: number;
+  /** The balance at this month's end; null before the opening balance's month. */
+  balance_cents: number | null;
+}
+
+/** One invoice behind a forecast month: what lands, and when it is expected. */
+export interface CashFlowInvoice {
+  number: string;
+  expected_date: string;
+  balance_cents: number;
+}
+
+/** One unpaid bill behind a forecast month, with the day it is expected. */
+export interface CashFlowBill {
+  supplier: string;
+  due_date: string;
+  expected_date: string;
+  total_cents: number;
+}
+
+/** One of the three forecast month ends, with everything that lands in it. */
+export interface CashFlowForecastMonth {
+  end_date: string;
+  /** Today's balance plus everything expected up to this end. */
+  balance_cents: number;
+  invoices: CashFlowInvoice[];
+  bills: CashFlowBill[];
+}
+
+/** An open deal behind the likely-deals band: value × probability, expected. */
+export interface LikelyDeal {
+  name: string;
+  expected_date: string;
+  expected_cents: number;
+}
+
+/** The cash flow chart's figures, worked out when the dashboard loads. */
+export interface CashFlow {
+  months: CashFlowMonth[];
+  /** Today's balance: where the dashed forecast starts; null with no pair. */
+  today_cents: number | null;
+  /** The three month ends from today, with the lists behind each. */
+  forecast: CashFlowForecastMonth[];
+  /** The band's own data: never part of the forecast line. */
+  deals: LikelyDeal[];
+}
+
 export interface DashboardPayload {
   won: { months: WonMonth[]; total_revenue_cents: number; total_deals: number };
   pipeline: { value_cents: number; expected_cents: number; count: number };
@@ -397,6 +453,7 @@ export interface DashboardPayload {
     open_count: number;
   };
   payables: Payables;
+  cash_flow: CashFlow;
 }
 
 export interface StageMoveInput {

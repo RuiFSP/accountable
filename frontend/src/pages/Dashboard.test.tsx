@@ -213,6 +213,56 @@ const payables: DashboardPayload["payables"] = {
   })),
 };
 
+const cashFlow: DashboardPayload["cash_flow"] = {
+  months: twelveMonths.map((month, index) => ({
+    month,
+    money_in_cents: index * 6_000,
+    money_out_cents: index * 4_000,
+    balance_cents: 100_000 + index * 5_000,
+  })),
+  today_cents: 155_000,
+  forecast: [
+    {
+      end_date: "2026-12-31",
+      balance_cents: 260_000,
+      invoices: [
+        {
+          number: "INV-0042",
+          expected_date: "2026-12-05",
+          balance_cents: 90_000,
+        },
+      ],
+      bills: [
+        {
+          supplier: "Vantage Software",
+          due_date: "2026-12-10",
+          expected_date: "2026-12-10",
+          total_cents: 15_000,
+        },
+      ],
+    },
+    {
+      end_date: "2027-01-31",
+      balance_cents: 300_000,
+      invoices: [],
+      bills: [],
+    },
+    {
+      end_date: "2027-02-28",
+      balance_cents: 330_000,
+      invoices: [],
+      bills: [],
+    },
+  ],
+  deals: [
+    {
+      name: "Warehouse upgrade",
+      expected_date: "2026-12-20",
+      expected_cents: 100_000,
+    },
+  ],
+};
+
 const payload: DashboardPayload = {
   won: {
     months: twelveMonths.map((month, index) => ({
@@ -269,6 +319,7 @@ const payload: DashboardPayload = {
     open_count: 3,
   },
   payables,
+  cash_flow: cashFlow,
 };
 
 const emptyPayload: DashboardPayload = {
@@ -311,20 +362,47 @@ const emptyPayload: DashboardPayload = {
     due_soon: { total_cents: 0, count: 0, rows: [] },
     spending: [],
   },
+  cash_flow: { months: [], today_cents: null, forecast: [], deals: [] },
 };
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
+
+/**
+ * jsdom has no layout to measure, so every chart container reports the same
+ * fixed size and Recharts draws its real SVG instead of waiting forever.
+ */
+class StubResizeObserver {
+  private readonly callback: ResizeObserverCallback;
+
+  constructor(callback: ResizeObserverCallback) {
+    this.callback = callback;
+  }
+
+  observe(target: Element) {
+    this.callback(
+      [
+        { target, contentRect: { width: 600, height: 300 } },
+      ] as unknown as ResizeObserverEntry[],
+      this as unknown as ResizeObserver,
+    );
+  }
+
+  unobserve() {}
+
+  disconnect() {}
+}
 
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(api.dashboard.get).mockResolvedValue(payload);
   vi.mocked(api.contacts.list).mockResolvedValue(contacts);
   vi.mocked(api.deals.list).mockResolvedValue(deals);
+  vi.stubGlobal("ResizeObserver", StubResizeObserver);
 });
-
 function renderDashboard() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -411,6 +489,31 @@ describe("Dashboard page", () => {
     expect(within(funnel).getByText("$50,000")).toBeTruthy();
     expect(within(funnel).getByText("Lost")).toBeTruthy();
     expect(within(funnel).getByText("$5,000")).toBeTruthy();
+  });
+
+  it("names every chart's series in plain words on hover", async () => {
+    renderDashboard();
+    await screen.findByRole("heading", { name: "Revenue won per month" });
+
+    const charts: [HTMLElement, string, string][] = [
+      [panelSection("Revenue won per month"), "Revenue", "revenueCents"],
+      [panelSection("Deals won per month"), "Deals", "deals"],
+      [panelSection("Payments received"), "Received", "cents"],
+    ];
+    for (const [panel, plain, dataKey] of charts) {
+      const wrapper = panel.querySelector(".recharts-wrapper") as Element;
+      expect(wrapper, dataKey).toBeTruthy();
+      fireEvent.mouseMove(wrapper, { clientX: 200, clientY: 160 });
+      // The tooltip reads like the rest of the page: no raw field names.
+      await waitFor(() =>
+        expect(
+          wrapper.querySelector(".recharts-default-tooltip")?.textContent ?? "",
+        ).toContain(plain),
+      );
+      const text =
+        wrapper.querySelector(".recharts-default-tooltip")?.textContent ?? "";
+      expect(text, dataKey).not.toContain(dataKey);
+    }
   });
 
   it("shows the Money section's two figures from the payload", async () => {
@@ -645,6 +748,41 @@ describe("Dashboard page", () => {
     expect(money.querySelectorAll(".money-group")).toHaveLength(2);
     expect(money.querySelector(".money-customers")).toBeTruthy();
     expect(money.querySelector(".money-suppliers")).toBeTruthy();
+  });
+
+  it("opens the Money section with the cash flow chart above the two halves", async () => {
+    renderDashboard();
+
+    await screen.findByRole("heading", { name: "Money" });
+    const money = moneySection();
+    const chart = panelSection("Cash flow");
+
+    // Straight under the Money heading, before both halves of the section.
+    expect(money.children[1]).toBe(chart);
+    for (const half of [".money-customers", ".money-suppliers"]) {
+      const element = money.querySelector(half) as HTMLElement;
+      expect(
+        chart.compareDocumentPosition(element) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeGreaterThan(0);
+    }
+  });
+
+  it("draws the cash flow chart from the payload's figures", async () => {
+    renderDashboard();
+
+    await screen.findByRole("heading", { name: "Cash flow" });
+    const chart = panelSection("Cash flow");
+    // The 12 months of history and the three forecast month ends, the last
+    // three labelled from the payload's own end dates.
+    for (const label of ["Jan", "Dec", "Dec 31", "Jan 31", "Feb 28"]) {
+      expect(within(chart).getByText(label), label).toBeTruthy();
+    }
+    // The band is off until the switch is flipped.
+    const toggle = screen.getByRole("switch", {
+      name: "Likely deals",
+    }) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
   });
 
   it("shows the three payables figures with their counts", async () => {

@@ -277,7 +277,9 @@ test("a dialog and the charts are dark while dark", async ({ page }) => {
   await chooseTheme(page, "Dark");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 
-  await expect(page.locator(".chart-box svg")).toHaveCount(3);
+  // Four chart boxes now: revenue, deals won, payments received and the
+  // cash flow chart at the top of the Money section.
+  await expect(page.locator(".chart-box svg")).toHaveCount(4);
   await expect(
     page.locator(".recharts-cartesian-axis-tick-value").first(),
   ).toHaveCSS("fill", "rgb(147, 170, 179)");

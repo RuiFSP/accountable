@@ -12,6 +12,9 @@ from app.routes.company_settings import (
     DESIGN_INVALID,
     EMAIL_INVALID,
     NAME_REQUIRED,
+    OPENING_AMOUNT_RANGE,
+    OPENING_DATE_INVALID,
+    OPENING_PAIR,
     PAYMENT_TERMS_RANGE,
     PREFIX_INVALID,
     TAX_RATE_RANGE,
@@ -58,6 +61,8 @@ def payload(**overrides) -> dict:
         "invoice_prefix": "INV-",
         "invoice_design": "classic",
         "accent_color": "#073B4C",
+        "opening_balance_cents": None,
+        "opening_balance_date": None,
     }
     values.update(overrides)
     return values
@@ -84,6 +89,8 @@ def test_get_returns_the_one_row_and_its_fields(settings_client):
         "invoice_design",
         "accent_color",
         "logo_content_type",
+        "opening_balance_cents",
+        "opening_balance_date",
     }
     assert body["id"] == 1
     assert body["name"] == "Brightloop"
@@ -308,6 +315,125 @@ def test_an_accent_below_4_5_to_1_against_white_is_refused_with_a_clear_message(
     assert wrong_design.json()["detail"] == DESIGN_INVALID
     stored = settings_client.get("/api/settings").json()
     assert (stored["invoice_design"], stored["accent_color"]) == ("classic", "#073B4C")
+
+
+def test_the_opening_pair_saves_with_the_rest_and_comes_back_on_get(settings_client):
+    saved = settings_client.put(
+        "/api/settings",
+        json=payload(opening_balance_cents=-150_050, opening_balance_date="2026-01-31"),
+    )
+
+    assert saved.status_code == 200, saved.text
+    assert (
+        saved.json()["opening_balance_cents"],
+        saved.json()["opening_balance_date"],
+    ) == (-150_050, "2026-01-31")
+    fetched = settings_client.get("/api/settings").json()
+    assert (
+        fetched["opening_balance_cents"],
+        fetched["opening_balance_date"],
+    ) == (-150_050, "2026-01-31")
+
+
+def test_both_blank_clears_the_pair(settings_client):
+    settings_client.put(
+        "/api/settings",
+        json=payload(opening_balance_cents=250_000, opening_balance_date="2026-01-31"),
+    )
+
+    cleared = settings_client.put("/api/settings", json=payload())
+
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["opening_balance_cents"] is None
+    assert cleared.json()["opening_balance_date"] is None
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"opening_balance_cents": 250_000},
+        {"opening_balance_date": "2026-01-31"},
+    ],
+)
+def test_a_half_filled_opening_pair_is_refused_either_way_and_stores_nothing(
+    settings_client, overrides
+):
+    settings_client.put(
+        "/api/settings",
+        json=payload(opening_balance_cents=250_000, opening_balance_date="2026-01-31"),
+    )
+
+    response = settings_client.put("/api/settings", json=payload(**overrides))
+
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"] == OPENING_PAIR
+    stored = settings_client.get("/api/settings").json()
+    assert (stored["opening_balance_cents"], stored["opening_balance_date"]) == (
+        250_000,
+        "2026-01-31",
+    )
+
+
+def test_a_negative_opening_balance_saves_and_one_past_the_limit_is_refused(
+    settings_client,
+):
+    saved = settings_client.put(
+        "/api/settings",
+        json=payload(
+            opening_balance_cents=-2_147_483_647, opening_balance_date="2026-01-31"
+        ),
+    )
+
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["opening_balance_cents"] == -2_147_483_647
+
+    for past_the_limit in (2_147_483_648, -2_147_483_648):
+        refused = settings_client.put(
+            "/api/settings",
+            json=payload(
+                opening_balance_cents=past_the_limit,
+                opening_balance_date="2026-01-31",
+            ),
+        )
+        assert refused.status_code == 400, refused.text
+        assert refused.json()["detail"] == OPENING_AMOUNT_RANGE
+    stored = settings_client.get("/api/settings").json()
+    assert stored["opening_balance_cents"] == -2_147_483_647
+
+
+def test_an_opening_date_that_is_not_a_calendar_date_is_refused(settings_client):
+    before = settings_client.get("/api/settings").json()
+
+    response = settings_client.put(
+        "/api/settings",
+        json=payload(opening_balance_cents=100, opening_balance_date="31/01/2026"),
+    )
+
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"] == OPENING_DATE_INVALID
+    stored = settings_client.get("/api/settings").json()
+    assert (stored["opening_balance_cents"], stored["opening_balance_date"]) == (
+        before["opening_balance_cents"],
+        before["opening_balance_date"],
+    )
+
+
+def test_a_save_that_repeats_the_opening_pair_leaves_the_last_change_line_alone(
+    settings_client,
+):
+    first = settings_client.put(
+        "/api/settings",
+        json=payload(opening_balance_cents=100_000, opening_balance_date="2026-01-31"),
+    ).json()
+
+    again = settings_client.put(
+        "/api/settings",
+        json=payload(opening_balance_cents=100_000, opening_balance_date="2026-01-31"),
+    )
+
+    assert again.status_code == 200, again.text
+    assert again.json()["updated_by"] == first["updated_by"]
+    assert again.json()["updated_at"] == first["updated_at"]
 
 
 def test_the_shared_accent_cases_read_the_same_on_the_backend():
