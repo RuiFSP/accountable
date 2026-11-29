@@ -47,3 +47,8 @@ A new Accounting section in the menu has four pages for the reports to come: Pro
 - A negative opening balance swaps the legs — debit Owner's equity and credit Cash by the amount's magnitude — so no entry carries a negative leg.
 - The three helpers ship now as JSON routes under `/api/accounting`, and every entry they return carries the kind and id of the record it came from, so a figure can link to its invoice, payment or bill.
 - `docs/spec.md` still lists "accounting entries" as out of scope; this change narrows that line to entries typed by hand, so the spec describes the product after the books merge.
+- Accounting is the eighth link in the top bar, after Money, at `/accounting`; the section opens on Profit and loss, and Balance sheet, Journal and Aged balances each keep their own address beneath it, linked in the pill style Money's tabs use.
+- The books are two tables — `journal_entries` for the event, its date, its source record, who posted it and the entry a reversal cancels, and `journal_lines` for one account's debit or credit — the shape quotes and their lines already use.
+- The reports the placeholders promise: profit and loss over a period, the balance sheet as of a chosen day, and aged balances covering both sides — what customers owe and what the business owes suppliers, each by how late.
+- The four placeholder pages don't contradict `docs/spec.md`'s "reports beyond the dashboard" staying out of scope: they promise the reports, they are not reports yet.
+- The books count every cash event while the cash flow chart counts only those from the opening balance's date on, so criterion 4 holds on the sample data, where nothing comes earlier, and a database whose records predate its opening balance is not forced to make the two agree.

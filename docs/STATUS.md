@@ -739,6 +739,15 @@ The review in this folder (`docs/changes/quote-to-invoice/review.md`) reported o
 
 **Check:** `npm run check:quick` exits 0 — 1028 unit tests (436 backend, 558 frontend, 34 script), backend coverage 98.27%, frontend 92.77% statements / 88.04% branches / 92.76% functions / 92.77% lines, gitleaks clean.
 
+## Books, the spec written first (2026-11-29)
+
+Written on the `books` branch before the plan and the build, from `docs/changes/books/intent.md`, so the specs describe the product as it will be once the change merges.
+
+- New `docs/specs/accounting.md`: the eighth section at `/accounting` and the double-entry books behind every event that moves money — the fixed chart of twelve accounts, what each event posts, reversals instead of edits, an entry landing in the change's own transaction, who each entry names, the four placeholder pages and what each says it will show, the three figures as routes under `/api/accounting`, the four checks in `backend/tests/test_books_checks.py`, and the books starting complete — with its own design decisions numbered from 1 like the other area files.
+- `docs/spec.md`: the accounting question added to the problem, double-entry books in the summary with a new bullet for the Accounting section, the out-of-scope line narrowed from "accounting entries" to journal entries typed by hand — a chart of accounts anyone can change, closing a year, tax returns, claiming tax back and bank accounts named alongside — "eight sections" in the areas intro, and Accounting in the index after Bills.
+- Area files: `design.md` gains the `journal_entries` and `journal_lines` rows with their bullet, the `/accounting` routes on the API and eight sections in the routing line; `money.md` decision 1, `look-and-feel.md` decision 18 and `company-settings.md` decision 15 count eight top-bar sections where they counted seven; `company-settings.md`'s opening balance bullet, `bills.md` and `invoices.md` each say what their events post to the books; `running.md`'s sample and reset carry the entries.
+- Five concerns settled and added to the intent's Decisions under the five already there: the section's shape and its four addresses, the two tables, what the three reports the placeholders promise, the placeholders against "reports beyond the dashboard" staying out of scope, and why the books and the cash flow chart agree on the sample data. No checks were run for this docs-only change.
+
 ## Not started
 
 - The rest of `docs/spec.md`'s Out of scope list: roles and permissions, a phone layout, AI features, integrations, currencies other than US dollars, reports beyond the dashboard, tags and custom fields, changing the pipeline stages, import/export, more than one tax rate, and the other items listed there.
