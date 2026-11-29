@@ -49,10 +49,10 @@ Four edits, no product code.
 
 **The three workflows**:
 
-- Install OpenCode instead of `curl https://claude.ai/install.sh | bash` (`curl -fsSL https://opencode.ai/v2/install | bash`); keep `npm ci`, `uv sync --frozen` and the pinned gitleaks step exactly as they are.
+- Install OpenCode instead of `curl https://claude.ai/install.sh | bash`: `npm install -g @opencode/cli@2.4.2 @playwright/mcp@0.0.83` (pinned to what we validated; the CLI's postinstall fetches the native binary). Keep `npm ci`, `uv sync --frozen` and the pinned gitleaks step exactly as they are.
 - `CLAUDE_CODE_OAUTH_TOKEN` becomes `OPENCODE_API_KEY` from the repo secret; `CLAUDE_ARGS` is dropped; `FACTORY_MODEL` is added.
 - Node 24, to match our `ci.yml` (Ed uses 26).
-- **Playwright MCP for ui-check**: Ed passes `--mcp-config .mcp.json`; ours writes the runner's own `~/.config/opencode/opencode.json` in a step before the stages, with the same entry his `.mcp.json` has (`npx @playwright/mcp --isolated`, headless chromium). That way the ui-check stage has a browser and your local MCP config never moves.
+- **Playwright MCP for ui-check**: Ed passes `--mcp-config .mcp.json`; ours writes the runner's own `~/.config/opencode/opencode.json` in a step before the stages, pointing at the globally installed `playwright-mcp` with `["playwright-mcp", "--browser", "chrome", "--headless", "--isolated"]` and a 60s startup timeout. Chrome comes from the runner image — no browser download. That way the ui-check stage has a browser and your local MCP config never moves.
 - **The app for ui-check**: Ed's workflow never starts it, though his ui-check report shows it was running. Ours starts `npm run dev` with a readiness wait before the Test stage and stops it after.
 
 **`plugins/hooks/index.ts`** — the turn-end check returns early when `process.env.CI` is set. Without that, every factory stage turn runs `npm run check:quick` again on the runner, and a failure would inject a synthetic message into the factory's own session. The `.env` protection stays on.
@@ -83,6 +83,8 @@ Four edits, no product code.
 5. Open the Issues tab, turn Issues on in Settings if it's off, and add a label called `factory` (`gh label create factory`).
 
 The factory needs nothing else: no GitHub app.
+
+*Set up on 2026-11-29: all four steps above done (secret, PR permission, issues, label), the port merged to `main`, and the trial issue — quote-to-invoice — labeled and running as issue #1. The five other issues (Books, Profit and loss, Balance sheet, Journal, Aged balances) exist unlabeled; label Books first and merge it before labeling the four reports.*
 
 ## Prepare main: the books, through the factory
 
@@ -349,5 +351,5 @@ npm run dev
 
 - **The factory's scripts always come from `main`** (`git archive origin/main .github/factory`), so a factory branch can't rewrite its own rules. To change a prompt, change it on `main`.
 - **CI doesn't run on the factory's pushes**: GitHub doesn't start workflows from pushes made with a workflow's own token. The factory posts its own check on the pull request instead, "factory / npm run check:quick". A push from your computer runs CI as usual.
-- **A run that stops partway**, most likely at a usage limit: the checklist on the issue shows where. Start it again from that stage in the Actions tab: Factory, then Run workflow, with the issue's number and the stage. Each run keeps the agents' transcripts as an artifact called `factory-logs-<issue number>`.
+- **A run that stops partway** — a crash, or the OpenCode subscription lapsing mid-run: the checklist on the issue shows where. Start it again from that stage in the Actions tab: Factory, then Run workflow, with the issue's number and the stage. Each run keeps the agents' transcripts as an artifact called `factory-logs-<issue number>`.
 - **Only you can start the factory**: the workflow ignores a `factory` label added by anyone else, so nobody else's issue text can run it.
