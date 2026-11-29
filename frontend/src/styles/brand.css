@@ -250,6 +250,13 @@ a {
     padding: 8px 14px;
     white-space: nowrap;
   }
+
+  /* The box is at its narrowest here, and the results panel takes its width
+     from it: give the panel a width of its own so a result line does not
+     break word by word. It is an overlay, so nothing else moves. */
+  .search-results {
+    min-width: 240px;
+  }
 }
 
 .app-main {
