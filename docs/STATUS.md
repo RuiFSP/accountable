@@ -723,6 +723,12 @@ Implementing `docs/changes/quote-to-invoice/plan.md`, phase by phase.
 
 No spec correction was needed: the area files were written ahead of the plan and the build matched them. The data-model table lists `quote_id` after `deal_id` while the column physically lands last, since 0012 can only append — that table's field lists are logical rather than physical (`company_settings` lists `updated_by`/`updated_at` at the end although they sit mid-table), so nothing there was wrong.
 
+## Quote to invoice UI check (2026-11-29)
+
+The ui-check agent went through the pages this change adds or changes, signed in, in light and dark: the quote page's three button states (Create invoice on the accepted quote with no invoice, Open invoice on the billed one, neither on a draft), the quote-made invoice's link back and its changed-rate notice above the document, its edit dialog reading Quote subtotal over the quote's lines, the deal-made and the issued invoices saying nothing, and the two lists. No Broken and no Off-brand findings, zero console errors on every screen, and every required behaviour was seen working in both themes. The one spec mismatch it reported — the invoice preview's ink is `#223036` rather than the Midnight that `look-and-feel.md` requires of both previews — is pre-existing (that colour is in `44aab0b`, before the build) and this change added no colour to the stylesheet beyond the notice's own tint, so it is left for the person to take or decline at merge, with the rule it breaks quoted. The report is `docs/changes/quote-to-invoice/ui-check.md`.
+
+**Check:** `npm run check:quick` exits 0 — 1025 unit tests (435 backend, 556 frontend, 34 script), backend coverage 98.27%, frontend 92.77% statements / 88.03% branches / 92.76% functions / 92.77% lines, gitleaks clean.
+
 ## Not started
 
 - The rest of `docs/spec.md`'s Out of scope list: roles and permissions, a phone layout, AI features, integrations, currencies other than US dollars, reports beyond the dashboard, tags and custom fields, changing the pipeline stages, import/export, more than one tax rate, and the other items listed there.
