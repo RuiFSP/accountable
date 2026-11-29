@@ -173,6 +173,8 @@ def test_schema_fields_match_the_data_model(engine):
         "bill_to_contact_email",
         "created_by",
         "updated_by",
+        # Added by 0012, which can only append it.
+        "quote_id",
     ]
     assert [column["name"] for column in columns("invoice_lines")] == [
         "id",
@@ -485,6 +487,68 @@ def test_every_recent_win_has_one_accepted_quote_and_one_invoice_with_the_same_l
         # ...and one value all the way through, before tax.
         subtotal = sum(row["quantity"] * row["unit_price_cents"] for row in offered)
         assert subtotal == deal["value_cents"] == invoice["subtotal_cents"]
+
+
+def test_every_sample_invoice_made_from_a_quote_links_to_its_own_deals_accepted_quote(
+    engine,
+):
+    """One link per story quote, on that quote's own deal, with one value all
+    the way through: the count comes from the story, and is pinned here."""
+    seed.ensure_seeded(engine)
+    with engine.connect() as conn:
+        invoices = [dict(row) for row in conn.execute(select(db.invoices)).mappings()]
+        quotes = {
+            row["id"]: dict(row) for row in conn.execute(select(db.quotes)).mappings()
+        }
+        deals = {
+            row["id"]: dict(row) for row in conn.execute(select(db.deals)).mappings()
+        }
+        quote_lines = [
+            dict(row) for row in conn.execute(select(db.quote_lines)).mappings()
+        ]
+
+    linked = [invoice for invoice in invoices if invoice["quote_id"] is not None]
+    story_quotes = sum(
+        1 for _, quote_created, *_ in seed.WON_STORY if quote_created is not None
+    )
+    assert len(linked) == story_quotes == 4
+
+    accepted_by_deal = {
+        quote["deal_id"]: quote
+        for quote in quotes.values()
+        if quote["status"] == "accepted"
+    }
+    billed: set[int] = set()
+    for invoice in linked:
+        quote = quotes[invoice["quote_id"]]
+        # The accepted quote of this invoice's own deal, and no other.
+        assert quote["status"] == "accepted"
+        assert quote["deal_id"] == invoice["deal_id"]
+        assert accepted_by_deal[invoice["deal_id"]]["id"] == quote["id"]
+        billed.add(quote["id"])
+        subtotal = sum(
+            line["quantity"] * line["unit_price_cents"]
+            for line in quote_lines
+            if line["quote_id"] == quote["id"]
+        )
+        # One value all the way through, before tax.
+        assert invoice["subtotal_cents"] == deals[invoice["deal_id"]]["value_cents"]
+        assert invoice["subtotal_cents"] == subtotal
+    # Every accepted quote is billed, and no invoice without one carries a link.
+    assert billed == {quote["id"] for quote in accepted_by_deal.values()}
+    for invoice in invoices:
+        if invoice["quote_id"] is None:
+            assert invoice["deal_id"] not in accepted_by_deal
+
+    # Re-seeding keeps every link.
+    seed.seed(engine)
+    with engine.connect() as conn:
+        again = [
+            value
+            for (value,) in conn.execute(select(db.invoices.c.quote_id)).all()
+            if value is not None
+        ]
+    assert sorted(again) == sorted(billed)
 
 
 def test_the_dashboard_figures_agree_with_each_other(engine):

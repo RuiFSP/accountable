@@ -11,9 +11,9 @@ from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import and_, select
 
-from app import auth, db, documents, quote_pdf, stages, tax
+from app import auth, db, documents, invoice_state, quote_pdf, stages, tax
 from app.holds import Hold, refuse_value_change
 from app.records import read_or_404, stamp_created, stamp_updated
 
@@ -60,12 +60,22 @@ class QuoteUpdateIn(BaseModel):
 
 
 def _base_stmt():
+    # The deal's own invoice, joined apart from the quote's: a won deal takes
+    # one invoice that isn't void, whichever page made it, and the quote's page
+    # must not offer to make a second over it.
+    deal_invoices = db.invoices.alias("deal_invoices")
     return (
         select(
             db.quotes,
             db.deals.c.name.label("deal_name"),
+            db.deals.c.stage.label("deal_stage"),
             db.deals.c.organization_id,
             db.organizations.c.name.label("organization_name"),
+            # One invoice per quote, so the id at most one row can have.
+            db.invoices.c.id.label("invoice_id"),
+            # The deal's invoice while it has one that isn't void — at most one
+            # by the same index, so neither join can multiply a quote's row.
+            deal_invoices.c.id.label("deal_invoice_id"),
         )
         .select_from(db.quotes)
         .join(db.deals, db.quotes.c.deal_id == db.deals.c.id)
@@ -73,6 +83,14 @@ def _base_stmt():
             db.organizations,
             db.deals.c.organization_id == db.organizations.c.id,
             isouter=True,
+        )
+        .outerjoin(db.invoices, db.invoices.c.quote_id == db.quotes.c.id)
+        .outerjoin(
+            deal_invoices,
+            and_(
+                deal_invoices.c.deal_id == db.quotes.c.deal_id,
+                deal_invoices.c.status != invoice_state.VOID,
+            ),
         )
     )
 
@@ -119,9 +137,16 @@ def _row(quote: dict, lines: list[dict], settings: dict) -> dict:
         "number": quote["number"],
         "deal_id": quote["deal_id"],
         "deal_name": quote["deal_name"],
+        "deal_stage": quote["deal_stage"],
         "organization_id": quote["organization_id"],
         "organization_name": quote["organization_name"],
         "status": _displayed_status(quote, date.today()),
+        # The quote's invoice while it has one — void ones included, so the
+        # page keeps offering to open it rather than to make another.
+        "invoice_id": quote["invoice_id"],
+        # The deal's own invoice while it stands: one invoice per won deal,
+        # whichever page made it, so the quote's page offers nothing over it.
+        "deal_invoice_id": quote["deal_invoice_id"],
         "created_at": quote["created_at"],
         "valid_until": quote["valid_until"],
         "tax_label": label,

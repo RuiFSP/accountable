@@ -228,6 +228,9 @@ invoices = Table(
     Column("bill_to_contact_email", String),
     Column("created_by", String),
     Column("updated_by", String),
+    # Added by 0012, which can only append it: the accepted quote this invoice
+    # was made from, or nothing for one made on the deal.
+    Column("quote_id", Integer, ForeignKey("quotes.id")),
 )
 
 # One non-void invoice per deal, on SQLite and Postgres alike: a voided invoice
@@ -239,6 +242,11 @@ Index(
     sqlite_where=text("status != 'void'"),
     postgresql_where=text("status != 'void'"),
 )
+
+# One invoice per quote, void ones included: a quote is billed once, and only
+# deleting the draft frees it again. A unique index accepts many NULLs, so the
+# invoices made on the deal are untouched.
+Index("uq_invoices_quote", invoices.c.quote_id, unique=True)
 
 # A line keeps the product's name and price as they were when it was added;
 # product_id is a pointer only, and a product's later change never touches it.
@@ -326,7 +334,7 @@ def _unversioned_revision(engine: Engine) -> str | None:
     gets 0002, one with products but not the settings table gets 0003, one
     carrying the settings table gets 0004, one with the number counters gets
     0005, one with the quotes tables gets 0006, one carrying the bills table
-    gets 0007, and one with the invoice tables gets 0008 to 0011 by which
+    gets 0007, and one with the invoice tables gets 0008 to 0012 by which
     of the later columns landed. Stamping head would let a database skip a
     migration it still needs.
     """
@@ -335,6 +343,8 @@ def _unversioned_revision(engine: Engine) -> str | None:
     if not tables or "alembic_version" in tables or "organizations" not in tables:
         return None
     if "invoices" in tables:
+        if "quote_id" in _column_names(inspector, "invoices"):
+            return "0012"
         settings_columns = _column_names(inspector, "company_settings")
         if "opening_balance_cents" in settings_columns:
             return "0011"

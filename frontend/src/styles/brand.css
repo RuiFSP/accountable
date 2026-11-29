@@ -2518,6 +2518,17 @@ textarea:focus-visible {
   color: var(--color-ink);
 }
 
+/* The quote-made draft whose rate has moved since the quote was sent: a short
+   notice beside the totals, on the screen only. */
+.quote-rate-notice {
+  margin: 12px 0 0;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: var(--tint-marigold);
+  color: var(--color-ink);
+  font-size: 13.5px;
+}
+
 .detail-grid .pre-line {
   white-space: pre-line;
 }

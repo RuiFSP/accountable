@@ -4,14 +4,18 @@ from datetime import date, timedelta
 from threading import Barrier, Thread
 
 import pytest
-from app import db, seed, tax
+from app import auth, db, seed, tax
 from app.holds import VALUE_HELD
 from app.main import app as local_app
 from app.routes import invoices as invoices_route
 from app.routes.invoices import (
     ALREADY_HAS,
+    ALREADY_QUOTE,
+    EITHER_DEAL_OR_QUOTE,
     HAS_PAYMENTS,
+    LINES_MUST_ADD_QUOTE,
     LINES_MUST_ADD_UP,
+    NOT_ACCEPTED,
     NOT_WON,
     ONLY_DRAFT_CHANGED,
     ONLY_DRAFT_DELETED,
@@ -716,3 +720,302 @@ def test_the_deal_and_organization_views_list_every_invoice_void_ones_included(c
         second["id"],
         third["id"],
     ]
+
+
+def _open_deal(
+    client, organization_id, contact_id, value_cents=100_000, name="Quoted win"
+) -> dict:
+    response = client.post(
+        "/api/deals",
+        json={
+            "name": name,
+            "organization_id": organization_id,
+            "contact_id": contact_id,
+            "stage": "Proposal",
+            "value_cents": value_cents,
+            "probability": 50,
+        },
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def _quote(client, deal_id, lines) -> dict:
+    response = client.post(
+        "/api/quotes",
+        json={"deal_id": deal_id, "valid_until": None, "lines": lines},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def _accepted_quote(client, deal_id, lines) -> dict:
+    """The quote sent and accepted, so its deal is Won and worth its subtotal."""
+    quote = _quote(client, deal_id, lines)
+    sent = client.post(f"/api/quotes/{quote['id']}/send")
+    assert sent.status_code == 200, sent.text
+    accepted = client.post(f"/api/quotes/{quote['id']}/accept")
+    assert accepted.status_code == 200, accepted.text
+    return accepted.json()
+
+
+def _invoice_from_quote(client, quote_id) -> dict:
+    response = client.post("/api/invoices", json={"quote_id": quote_id})
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def _quoted_deal(client, name="Quoted win"):
+    """A deal won by its quote: $1,200.00 of Design and Build, before tax."""
+    organization = _organization(client)
+    contact = _contact(client, organization["id"])
+    deal = _open_deal(client, organization["id"], contact["id"], name=name)
+    design = _product(client, "Design", 50_000)
+    build = _product(client, "Build", 70_000)
+    quote = _accepted_quote(client, deal["id"], [_line(design), _line(build)])
+    return deal, quote
+
+
+def _stored_quote_lines(engine, quote_id) -> list[tuple]:
+    fields = ("product_id", "description", "quantity", "unit_price_cents", "position")
+    with engine.connect() as connection:
+        rows = connection.execute(
+            select(db.quote_lines)
+            .where(db.quote_lines.c.quote_id == quote_id)
+            .order_by(db.quote_lines.c.position)
+        ).mappings()
+        return [tuple(row[field] for field in fields) for row in rows]
+
+
+def _invoice_lines(invoice) -> list[tuple]:
+    fields = ("product_id", "description", "quantity", "unit_price_cents", "position")
+    return [tuple(line[field] for field in fields) for line in invoice["lines"]]
+
+
+def test_making_an_invoice_from_an_accepted_quote_takes_the_quote_lines(engine, client):
+    organization = _organization(client, billing_address="1 Acme Way, New York, NY")
+    contact = _contact(client, organization["id"])
+    deal = _open_deal(client, organization["id"], contact["id"], name="Quoted win")
+    design = _product(client, "Design", 50_000)
+    build = _product(client, "Build", 70_000)
+    quote = _accepted_quote(client, deal["id"], [_line(design), _line(build)])
+    # A product repriced after the quote was accepted changes what bills nothing.
+    repriced = client.put(
+        f"/api/products/{design['id']}",
+        json={"name": "Design", "description": None, "price_cents": 90_000},
+    )
+    assert repriced.status_code == 200, repriced.text
+
+    created = _invoice_from_quote(client, quote["id"])
+
+    assert created["quote_id"] == quote["id"]
+    assert created["deal_id"] == deal["id"]
+    assert created["status"] == "draft"
+    assert created["number"] is None
+    assert created["subtotal_cents"] == 120_000
+    # The tax comes from Settings, as on every draft.
+    assert created["tax_label"] == "Sales tax"
+    assert created["tax_rate_thousandths"] == TAX_RATE
+    assert created["tax_cents"] == 10_650
+    # The Bill to block reads the deal, as any draft does.
+    assert created["bill_to_name"] == "Acme"
+    assert created["bill_to_contact_name"] == "Pat Lee"
+    assert created["bill_to_contact_email"] == "pat@acme.example"
+    # Row for row: the quote's own stored lines, repricing and all.
+    assert _invoice_lines(created) == _stored_quote_lines(engine, quote["id"])
+    assert created["lines"][0]["unit_price_cents"] == 50_000
+
+
+def test_a_quote_whose_subtotal_carries_cents_makes_an_invoice(client):
+    organization = _organization(client)
+    contact = _contact(client, organization["id"])
+    deal = _open_deal(
+        client, organization["id"], contact["id"], value_cents=10_000, name="Cents win"
+    )
+    product = _product(client, "Cents product", 10_050)
+    quote = _accepted_quote(client, deal["id"], [_line(product)])
+    won = next(
+        row for row in client.get("/api/deals").json() if row["id"] == deal["id"]
+    )
+    assert won["value_cents"] == 10_100  # $100.50 rounds up to $101.00...
+    assert won["value_cents"] != 10_050  # ...where the quote holds $100.50.
+
+    created = _invoice_from_quote(client, quote["id"])
+
+    # The lines that match the quote create, where the deal's value would not.
+    assert created["subtotal_cents"] == 10_050
+    saved = client.put(
+        f"/api/invoices/{created['id']}",
+        json={"lines": [_line(product, 2, unit_price_cents=5_025)]},
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["subtotal_cents"] == 10_050
+    refused = client.put(
+        f"/api/invoices/{created['id']}",
+        json={"lines": [_line(product, 1, unit_price_cents=10_100)]},
+    )
+    assert refused.status_code == 400
+    assert refused.json()["detail"] == LINES_MUST_ADD_QUOTE
+
+    # The deal-made path still refuses a cent of drift on its own invoice.
+    other = _open_deal(client, organization["id"], contact["id"], name="Ordinary win")
+    moved = client.post(
+        f"/api/deals/{other['id']}/stage", json={"stage": "Won", "position": 0}
+    )
+    assert moved.status_code == 200, moved.text
+    deal_invoice = _invoice(client, other["id"])
+    drifted = client.put(
+        f"/api/invoices/{deal_invoice['id']}",
+        json={"lines": [_line(product, 1, unit_price_cents=10_001)]},
+    )
+    assert drifted.status_code == 400
+    assert drifted.json()["detail"] == LINES_MUST_ADD_UP
+
+
+def test_a_quote_made_draft_saves_against_the_quote_subtotal(
+    client, client_for, sign_in_as
+):
+    organization = _organization(client)
+    contact = _contact(client, organization["id"])
+    deal = _open_deal(
+        client, organization["id"], contact["id"], value_cents=10_000, name="Cents win"
+    )
+    product = _product(client, "Cents product", 10_050)
+    quote = _accepted_quote(client, deal["id"], [_line(product)])
+    invoice = _invoice_from_quote(client, quote["id"])
+
+    changed = client.put(
+        f"/api/invoices/{invoice['id']}",
+        json={"lines": [_line(product, 2, unit_price_cents=5_025)]},
+    )
+    assert changed.status_code == 200, changed.text
+    assert [line["quantity"] for line in changed.json()["lines"]] == [2]
+    assert changed.json()["updated_by"] == auth.TEAMMATES[0]["email"]
+
+    # A save that changes nothing leaves who last changed it and the lines be.
+    before = client.get(f"/api/invoices/{invoice['id']}").json()
+    other_teammate = client_for(local_app, sign_in_as(auth.TEAMMATES[1]["email"]))
+    untouched = other_teammate.put(
+        f"/api/invoices/{invoice['id']}",
+        json={"lines": [_line(product, 2, unit_price_cents=5_025)]},
+    )
+    assert untouched.status_code == 200, untouched.text
+    after = untouched.json()
+    assert after["updated_by"] == before["updated_by"] == auth.TEAMMATES[0]["email"]
+    assert after["lines"] == before["lines"]
+
+
+def test_the_quote_path_refusals_are_plain_sentences(client):
+    neither = client.post("/api/invoices", json={})
+    both = client.post("/api/invoices", json={"deal_id": 1, "quote_id": 1})
+    for response in (neither, both):
+        assert response.status_code == 400
+        assert response.json()["detail"] == EITHER_DEAL_OR_QUOTE
+    missing = client.post("/api/invoices", json={"quote_id": 999_999})
+    assert missing.status_code == 404
+
+    organization = _organization(client)
+    contact = _contact(client, organization["id"])
+    deal = _open_deal(
+        client, organization["id"], contact["id"], name="Answered quote deal"
+    )
+    product = _product(client, "Answer product", 10_000)
+    draft = _quote(client, deal["id"], [_line(product)])
+    sent = _quote(client, deal["id"], [_line(product)])
+    declined = _quote(client, deal["id"], [_line(product)])
+    for quote in (sent, declined):
+        assert client.post(f"/api/quotes/{quote['id']}/send").status_code == 200
+    assert client.post(f"/api/quotes/{declined['id']}/decline").status_code == 200
+
+    for quote in (draft, sent, declined):
+        refused = client.post("/api/invoices", json={"quote_id": quote["id"]})
+        assert refused.status_code == 400
+        assert refused.json()["detail"] == NOT_ACCEPTED
+
+    # An accepted quote whose deal has been dragged off Won makes no invoice.
+    accepted = _accepted_quote(client, deal["id"], [_line(product)])
+    moved = client.post(
+        f"/api/deals/{deal['id']}/stage", json={"stage": "Negotiation", "position": 0}
+    )
+    assert moved.status_code == 200, moved.text
+    refused = client.post("/api/invoices", json={"quote_id": accepted["id"]})
+    assert refused.status_code == 400
+    assert refused.json()["detail"] == NOT_WON
+
+
+def test_one_quote_is_billed_once_and_only_deleting_the_draft_frees_it(
+    engine, client, monkeypatch
+):
+    deal, quote = _quoted_deal(client)
+    first = _invoice_from_quote(client, quote["id"])
+    assert first["quote_id"] == quote["id"]
+    assert first["deal_id"] == deal["id"]
+
+    again = client.post("/api/invoices", json={"quote_id": quote["id"]})
+    assert again.status_code == 409
+    assert again.json()["detail"] == ALREADY_QUOTE
+
+    # Both sequential checks raced past: the unique indexes still refuse it.
+    quote_check = invoices_route._refuse_second_quote_invoice
+    deal_check = invoices_route._refuse_second_invoice
+    monkeypatch.setattr(
+        invoices_route,
+        "_refuse_second_quote_invoice",
+        lambda connection, quote_id: None,
+    )
+    monkeypatch.setattr(
+        invoices_route, "_refuse_second_invoice", lambda connection, deal_id: None
+    )
+    raced = client.post("/api/invoices", json={"quote_id": quote["id"]})
+    assert raced.status_code == 409
+    assert raced.json()["detail"] == ALREADY_QUOTE
+    # Back to the ordinary checks: monkeypatch.undo() would take the client's
+    # own engine patch with it.
+    monkeypatch.setattr(invoices_route, "_refuse_second_quote_invoice", quote_check)
+    monkeypatch.setattr(invoices_route, "_refuse_second_invoice", deal_check)
+
+    # Deleting the draft frees the quote to make another...
+    assert client.delete(f"/api/invoices/{first['id']}").status_code == 200
+    allowed = _invoice_from_quote(client, quote["id"])
+    # ...and a voided invoice keeps the link, so the quote stays billed.
+    _issue(client, allowed["id"])
+    voided = client.post(f"/api/invoices/{allowed['id']}/void")
+    assert voided.status_code == 200, voided.text
+    after_void = client.post("/api/invoices", json={"quote_id": quote["id"]})
+    assert after_void.status_code == 409
+    assert after_void.json()["detail"] == ALREADY_QUOTE
+    assert (
+        client.get(f"/api/quotes/{quote['id']}").json()["invoice_id"] == allowed["id"]
+    )
+
+
+def test_a_quote_cannot_bill_a_deal_that_already_has_an_invoice(client):
+    organization = _organization(client)
+    contact = _contact(client, organization["id"])
+    deal = _open_deal(
+        client,
+        organization["id"],
+        contact["id"],
+        value_cents=120_000,
+        name="Invoiced win",
+    )
+    design = _product(client, "Design", 50_000)
+    build = _product(client, "Build", 70_000)
+    quote = _quote(client, deal["id"], [_line(design), _line(build)])
+    sent = client.post(f"/api/quotes/{quote['id']}/send")
+    assert sent.status_code == 200, sent.text
+    moved = client.post(
+        f"/api/deals/{deal['id']}/stage", json={"stage": "Won", "position": 0}
+    )
+    assert moved.status_code == 200, moved.text
+    deal_invoice = _invoice(client, deal["id"])
+    accepted = client.post(f"/api/quotes/{quote['id']}/accept")
+    assert accepted.status_code == 200, accepted.text
+
+    refused = client.post("/api/invoices", json={"quote_id": quote["id"]})
+
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == ALREADY_HAS
+    # The deal's own rule still stands, on both paths.
+    assert client.post("/api/invoices", json={"deal_id": deal["id"]}).status_code == 409
+    assert client.get(f"/api/invoices/{deal_invoice['id']}").json()["quote_id"] is None

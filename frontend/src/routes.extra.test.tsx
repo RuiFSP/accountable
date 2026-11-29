@@ -232,6 +232,9 @@ describe("the quotes area", () => {
   it("renders the quote page at its address", async () => {
     vi.mocked(api.quotes.get).mockResolvedValue({
       ...quoteRow,
+      deal_stage: "Proposal",
+      invoice_id: null,
+      deal_invoice_id: null,
       company: {
         name: "Brightloop",
         address: null,

@@ -4,6 +4,7 @@ from alembic.config import Config
 from alembic.script import ScriptDirectory
 from app import db
 from sqlalchemy import create_engine, inspect, text
+from sqlalchemy.exc import IntegrityError
 
 RECORD_TABLES = (
     "organizations",
@@ -375,6 +376,87 @@ def test_the_migrations_have_one_head():
     assert len(script.get_heads()) == 1
 
 
+def test_the_quote_link_is_unique_so_one_quote_is_billed_once():
+    engine = create_engine("sqlite:///:memory:")
+    db.metadata.create_all(engine)
+    assert ("quote_id", "INTEGER", True, False) in columns(engine, "invoices")
+
+    def invoice(deal_id, quote_id):
+        return {
+            "deal_id": deal_id,
+            "organization_id": 1,
+            "status": "issued",
+            "subtotal_cents": 120_000,
+            "quote_id": quote_id,
+        }
+
+    with engine.begin() as connection:
+        connection.execute(db.invoices.insert().values(**invoice(1, 9)))
+        with pytest.raises(IntegrityError):
+            connection.execute(db.invoices.insert().values(**invoice(2, 9)))
+        # The invoices made on a deal carry no quote: many NULLs are allowed.
+        connection.execute(db.invoices.insert().values(**invoice(3, None)))
+        connection.execute(db.invoices.insert().values(**invoice(4, None)))
+    assert "uq_invoices_quote" in {
+        index["name"] for index in inspect(engine).get_indexes("invoices")
+    }
+
+
+def test_a_0011_database_upgrades_to_0012_keeping_its_rows():
+    engine = create_engine("sqlite:///:memory:")
+    with engine.connect() as connection:
+        command.upgrade(alembic_config(connection=connection), "0011")
+    with engine.begin() as connection:
+        insert_one_of_each(connection)
+        connection.execute(
+            text(
+                "INSERT INTO invoices (deal_id, organization_id, status, subtotal_cents) "
+                "VALUES (1, 1, 'draft', 120000)"
+            )
+        )
+
+    db.prepare(engine)
+
+    with engine.connect() as connection:
+        assert (
+            connection.execute(text("SELECT version_num FROM alembic_version")).scalar()
+            == head_revision()
+        )
+        assert connection.execute(text("SELECT COUNT(*) FROM invoices")).scalar() == 1
+        # The invoice that predates the link keeps it empty.
+        assert (
+            connection.execute(text("SELECT quote_id FROM invoices")).scalar() is None
+        )
+    assert "quote_id" in [
+        column["name"] for column in inspect(engine).get_columns("invoices")
+    ]
+
+
+def test_an_unversioned_0011_schema_stamps_0011_and_a_full_one_stamps_0012():
+    engine = create_engine("sqlite:///:memory:")
+    with engine.connect() as connection:
+        command.upgrade(alembic_config(connection=connection), "0011")
+    with engine.begin() as connection:
+        connection.execute(text("DROP TABLE alembic_version"))
+        insert_one_of_each(connection)
+    current = create_engine("sqlite:///:memory:")
+    db.metadata.create_all(current)
+
+    assert db._unversioned_revision(engine) == "0011"
+    assert db._unversioned_revision(current) == "0012"
+
+    # The stamp is where the upgrade starts, so the row above still gets there.
+    db.prepare(engine)
+    with engine.connect() as connection:
+        assert (
+            connection.execute(text("SELECT version_num FROM alembic_version")).scalar()
+            == head_revision()
+        )
+        assert (
+            connection.execute(text("SELECT COUNT(*) FROM organizations")).scalar() == 1
+        )
+
+
 def test_postgres_offline_sql_adds_the_tables_the_columns_and_row_level_security(
     capsys,
 ):
@@ -416,6 +498,10 @@ def test_postgres_offline_sql_adds_the_tables_the_columns_and_row_level_security
     assert "CREATE TABLE invoices" in sql
     for column in ("number", "deal_id", "organization_id", "status", "bill_to_name"):
         assert f"{column} " in sql.split("CREATE TABLE invoices")[1]
+    # The link back to the quote: the column, its reference and its index.
+    assert "ALTER TABLE invoices ADD COLUMN quote_id" in sql
+    assert "REFERENCES quotes (id)" in sql
+    assert "CREATE UNIQUE INDEX uq_invoices_quote ON invoices (quote_id)" in sql
     assert "CREATE TABLE invoice_lines" in sql
     assert "CREATE TABLE payments" in sql
     assert "CREATE TABLE quotes" in sql

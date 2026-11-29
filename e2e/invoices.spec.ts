@@ -1,4 +1,4 @@
-import { expect } from "@playwright/test";
+import { expect, type APIRequestContext } from "@playwright/test";
 
 import {
   createWonDeal,
@@ -13,6 +13,31 @@ import {
 test.beforeAll(() => {
   resetSampleData();
 });
+
+/** A rate in thousandths of a percent, as the app shows it: 8875 is 8.875. */
+function percent(thousandths: number): string {
+  const whole = Math.trunc(thousandths / 1000);
+  const fraction = thousandths % 1000;
+  if (fraction === 0) {
+    return String(whole);
+  }
+  return `${whole}.${String(fraction).padStart(3, "0").replace(/0+$/, "")}`;
+}
+
+/** Change one setting and put every other one back as it was. */
+async function setTaxRate(
+  request: APIRequestContext,
+  rate: number,
+): Promise<void> {
+  const current = (await (await request.get("/api/settings")).json()) as Record<
+    string,
+    unknown
+  >;
+  const saved = await request.put("/api/settings", {
+    data: { ...current, tax_rate_thousandths: rate },
+  });
+  expect(saved.ok(), await saved.text()).toBe(true);
+}
 
 /** The invoice's title: its number, or "Draft invoice". */
 async function pageHeading(page: import("@playwright/test").Page) {
@@ -270,6 +295,115 @@ test("the invoice opens from the Invoices tab, its panels, and the tab searches 
 
   await page.goto(`/organizations/${deal.organization_id}`);
   await expect(page.locator(".invoice-panel")).toContainText(number);
+
+  expect(consoleErrors()).toEqual([]);
+});
+
+test("an invoice from a quote carries its link, and the rate notice names both rates", async ({
+  page,
+  request,
+}) => {
+  const consoleErrors = watchConsole(page);
+  await signIn(page);
+
+  // An accepted quote of our own, and the invoice it makes.
+  const deals = (await (await request.get("/api/deals")).json()) as {
+    id: number;
+    stage: string;
+  }[];
+  const deal = deals.find((row) => row.stage === "Proposal");
+  expect(deal, "the sample has an open deal to quote").toBeTruthy();
+  const products = (await (await request.get("/api/products")).json()) as {
+    id: number;
+    active: boolean;
+  }[];
+  const product = products.find((row) => row.active);
+  const quote = (await (
+    await request.post("/api/quotes", {
+      data: {
+        deal_id: deal!.id,
+        valid_until: null,
+        lines: [
+          {
+            product_id: product!.id,
+            description: null,
+            quantity: 2,
+            unit_price_cents: 7_500,
+          },
+        ],
+      },
+    })
+  ).json()) as { id: number; number: string };
+  expect((await request.post(`/api/quotes/${quote.id}/send`)).status()).toBe(
+    200,
+  );
+  expect((await request.post(`/api/quotes/${quote.id}/accept`)).status()).toBe(
+    200,
+  );
+  const invoice = (await (
+    await request.post("/api/invoices", { data: { quote_id: quote.id } })
+  ).json()) as { id: number; quote_id: number | null };
+  expect(invoice.quote_id).toBe(quote.id);
+
+  await page.goto(`/money/invoices/${invoice.id}`);
+  const settings = (await (await request.get("/api/settings")).json()) as {
+    tax_rate_thousandths: number;
+  };
+  const original = settings.tax_rate_thousandths;
+  const moved = original === 10_000 ? 5_000 : 10_000;
+  const notice = page.locator(".quote-rate-notice");
+
+  // The invoice links back to the quote, and the document carries no notice
+  // while the rates still match.
+  await expect(page.getByRole("link", { name: quote.number })).toBeVisible();
+  await expect(notice).toHaveCount(0);
+
+  // Settings moves: the draft's notice appears and names both rates.
+  await setTaxRate(request, moved);
+  await page.reload();
+  await expect(notice).toHaveCount(1);
+  await expect(notice).toContainText(`${percent(original)}%`);
+  await expect(notice).toContainText(`${percent(moved)}%`);
+  await expect(
+    page.locator(".invoice-document .quote-rate-notice"),
+  ).toHaveCount(0);
+
+  // The deal-made invoice on the same seed says nothing of the sort.
+  const seeded = (await (await request.get("/api/invoices")).json()) as {
+    id: number;
+    quote_id: number | null;
+    status: string;
+  }[];
+  const dealMade = seeded.find(
+    (row) => row.quote_id === null && row.status === "draft",
+  );
+  expect(dealMade, "the sample has a deal-made draft").toBeTruthy();
+  await page.goto(`/money/invoices/${dealMade!.id}`);
+  await expect(
+    page.getByRole("heading", { name: "Draft invoice" }),
+  ).toBeVisible();
+  await expect(notice).toHaveCount(0);
+
+  // Restoring the rate clears the notice again...
+  await page.goto(`/money/invoices/${invoice.id}`);
+  await setTaxRate(request, original);
+  await page.reload();
+  await expect(notice).toHaveCount(0);
+
+  // ...and issuing takes it away for good, with the rates still apart.
+  await setTaxRate(request, moved);
+  await page.reload();
+  await expect(notice).toContainText(`${percent(moved)}%`);
+  const issued = await request.post(`/api/invoices/${invoice.id}/issue`, {
+    data: { issue_date: isoDaysFromNow(0) },
+  });
+  expect(issued.ok(), await issued.text()).toBe(true);
+  await page.reload();
+  await expect(notice).toHaveCount(0);
+  await expect(
+    page.locator(".invoice-document .quote-rate-notice"),
+  ).toHaveCount(0);
+  await setTaxRate(request, original);
 
   expect(consoleErrors()).toEqual([]);
 });
