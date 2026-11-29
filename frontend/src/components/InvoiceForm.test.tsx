@@ -65,6 +65,7 @@ const draft: InvoiceDetail = {
   id: 7,
   number: null,
   deal_id: 3,
+  quote_id: null,
   organization_id: 2,
   deal_name: "Website build",
   organization_name: "Acme",
@@ -213,6 +214,20 @@ describe("InvoiceForm", () => {
 
     expect(allocation()).toContain("Still to allocate $0.00");
     expect(saveButton().disabled).toBe(false);
+  });
+
+  it("holds a quote-made draft to Quote subtotal and a deal-made one to Deal value", () => {
+    renderForm({ invoice: { ...draft, quote_id: 12 } });
+
+    expect(allocation()).toContain("Quote subtotal $1,200.00");
+    expect(allocation()).toContain("Subtotal $1,200.00");
+    expect(allocation()).toContain("Still to allocate $0.00");
+    expect(saveButton().disabled).toBe(false);
+    cleanup();
+
+    renderForm({ invoice: draft });
+    expect(allocation()).toContain("Deal value $1,200.00");
+    expect(allocation()).toContain("Still to allocate $0.00");
   });
 
   it("refuses a total that takes the amount over the money columns' limit", () => {

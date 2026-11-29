@@ -212,6 +212,8 @@ export interface Invoice extends Attribution {
 
 /** One invoice as its page reads it, with its lines and its payments. */
 export interface InvoiceDetail extends Invoice {
+  /** The quote this invoice was made from, or null for one made on the deal. */
+  quote_id: number | null;
   lines: InvoiceLine[];
   payments: Payment[];
 }
@@ -223,9 +225,14 @@ export interface InvoiceLineInput {
   unit_price_cents: number;
 }
 
+/**
+ * What an invoice is created from: one of the two — the deal, with its form's
+ * lines or none for the default line of the whole value, or the quote, whose
+ * stored lines do the work and take no lines here.
+ */
 export interface InvoiceCreateInput {
-  deal_id: number;
-  /** The form's lines, or none to start with one line of the whole value. */
+  deal_id?: number;
+  quote_id?: number;
   lines?: InvoiceLineInput[];
 }
 

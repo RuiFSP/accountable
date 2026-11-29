@@ -69,6 +69,7 @@ function invoiceAt(id: number): InvoiceDetail {
     id,
     number: `INV-000${id}`,
     deal_id: 1,
+    quote_id: null,
     organization_id: 7,
     deal_name: "Store rollout",
     organization_name: "Northwind Traders",

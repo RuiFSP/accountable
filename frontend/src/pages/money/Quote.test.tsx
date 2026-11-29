@@ -10,7 +10,13 @@ import {
 import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { api, type CompanySettings, type Product } from "../../api/client";
+import {
+  api,
+  type CompanySettings,
+  type InvoiceDetail,
+  type Product,
+} from "../../api/client";
+import { invoicesApi } from "../../api/invoices";
 import type { QuoteDetail, QuoteStatus } from "../../api/quotes";
 import Quote from "./Quote";
 
@@ -30,6 +36,10 @@ vi.mock("../../api/client", () => ({
     products: { list: vi.fn() },
     settings: { get: vi.fn() },
   },
+}));
+
+vi.mock("../../api/invoices", () => ({
+  invoicesApi: { create: vi.fn() },
 }));
 
 const company = {
@@ -75,9 +85,11 @@ function detail(overrides: Partial<QuoteDetail> = {}): QuoteDetail {
     number: "QT-0001",
     deal_id: 5,
     deal_name: "Store rollout",
+    deal_stage: "Proposal",
     organization_id: 7,
     organization_name: "Northwind Traders",
     status: "draft",
+    invoice_id: null,
     created_at: "2026-11-26",
     valid_until: "2026-12-26",
     tax_label: "Sales tax",
@@ -132,7 +144,7 @@ function renderQuote(path = "/money/quotes/1", withLink = false) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  const result = render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[path]}>
         <Routes>
@@ -147,10 +159,12 @@ function renderQuote(path = "/money/quotes/1", withLink = false) {
               </>
             }
           />
+          <Route path="/money/invoices/:id" element={<p>Invoice page</p>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return { queryClient, ...result };
 }
 
 function buttonNames(): string[] {
@@ -358,5 +372,97 @@ describe("the quote page", () => {
       await screen.findByRole("heading", { name: "QT-0002" }),
     ).toBeTruthy();
     await waitFor(() => expect(api.quotes.get).toHaveBeenCalledWith(2));
+  });
+
+  it("offers Create invoice only on an accepted quote whose deal is Won", async () => {
+    // Not accepted: whatever the deal's stage, there is nothing to make.
+    vi.mocked(api.quotes.get).mockResolvedValue(
+      detail({ status: "sent", deal_stage: "Won" }),
+    );
+    renderQuote();
+    await screen.findByRole("heading", { name: "QT-0001" });
+    expect(screen.queryByRole("button", { name: "Create invoice" })).toBeNull();
+
+    cleanup();
+    // Accepted, but the deal has since been dragged off Won.
+    vi.mocked(api.quotes.get).mockResolvedValue(
+      detail({ status: "accepted", deal_stage: "Negotiation" }),
+    );
+    renderQuote();
+    await screen.findByRole("heading", { name: "QT-0001" });
+    expect(screen.queryByRole("button", { name: "Create invoice" })).toBeNull();
+
+    cleanup();
+    // Accepted with its deal still Won: the button leads the actions.
+    vi.mocked(api.quotes.get).mockResolvedValue(
+      detail({ status: "accepted", deal_stage: "Won" }),
+    );
+    renderQuote();
+    await screen.findByRole("heading", { name: "QT-0001" });
+    expect(buttonNames()).toEqual(["Create invoice", "Copy", "Download PDF"]);
+  });
+
+  it("creates the invoice from the quote's id alone and opens the reply", async () => {
+    vi.mocked(api.quotes.get).mockResolvedValue(
+      detail({ status: "accepted", deal_stage: "Won" }),
+    );
+    vi.mocked(invoicesApi.create).mockResolvedValue({
+      id: 77,
+    } as InvoiceDetail);
+    const { queryClient } = renderQuote();
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    await screen.findByRole("heading", { name: "QT-0001" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Create invoice" }));
+
+    // Only the quote's id goes over the wire: the lines come from the quote.
+    await waitFor(() =>
+      expect(invoicesApi.create).toHaveBeenCalledWith({ quote_id: 1 }),
+    );
+    await waitFor(() => {
+      const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
+      expect(keys).toEqual(
+        expect.arrayContaining([
+          ["quote", 1],
+          ["quotes"],
+          ["invoices"],
+          ["deals"],
+        ]),
+      );
+    });
+    expect(await screen.findByText("Invoice page")).toBeTruthy();
+  });
+
+  it("reads Open invoice once the quote has one and navigates without creating", async () => {
+    vi.mocked(api.quotes.get).mockResolvedValue(
+      detail({ status: "accepted", deal_stage: "Won", invoice_id: 77 }),
+    );
+    renderQuote();
+    await screen.findByRole("heading", { name: "QT-0001" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Open invoice" }));
+
+    expect(await screen.findByText("Invoice page")).toBeTruthy();
+    expect(invoicesApi.create).not.toHaveBeenCalled();
+  });
+
+  it("shows a refusal on the quote page and leaves it standing", async () => {
+    vi.mocked(api.quotes.get).mockResolvedValue(
+      detail({ status: "accepted", deal_stage: "Won" }),
+    );
+    vi.mocked(invoicesApi.create).mockRejectedValue(
+      new Error("This quote already has an invoice."),
+    );
+    renderQuote();
+    await screen.findByRole("heading", { name: "QT-0001" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Create invoice" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("This quote already has an invoice.");
+    // Still on the quote, still offering the button: nothing was made.
+    expect(screen.getByRole("heading", { name: "QT-0001" })).toBeTruthy();
+    expect(screen.queryByText("Invoice page")).toBeNull();
+    expect(screen.getByRole("button", { name: "Create invoice" })).toBeTruthy();
   });
 });

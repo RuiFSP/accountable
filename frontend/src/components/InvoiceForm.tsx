@@ -108,6 +108,15 @@ function problemOf(line: DraftLine): string | null {
   return null;
 }
 
+/**
+ * What the allocation row names the amount it holds the lines to: an invoice
+ * made from a quote is held to that quote's subtotal, anything else to the
+ * deal's value.
+ */
+function allocationLabel(invoice?: InvoiceDetail | null): string {
+  return invoice?.quote_id == null ? "Deal value" : "Quote subtotal";
+}
+
 function plusDays(isoDate: string, days: number): string {
   const day = new Date(`${isoDate}T00:00:00`);
   day.setDate(day.getDate() + days);
@@ -274,7 +283,7 @@ export default function InvoiceForm({
         >
           <p className="invoice-allocation">
             <span>
-              Deal value{" "}
+              {allocationLabel(invoice)}{" "}
               <span className="num">
                 {formatUsdWithCents(deal.value_cents)}
               </span>

@@ -15,10 +15,20 @@ interface Row {
   number: string;
   deal_id: number;
   deal_name: string;
+  deal_stage: string;
   status: string;
+  invoice_id: number | null;
   subtotal_cents: number;
   total_cents: number;
   valid_until: string;
+}
+
+/** One line as the two documents draw it: description, quantity, price, amount. */
+interface Cells {
+  description: string;
+  quantity: string;
+  price: string;
+  amount: string;
 }
 
 interface Totals {
@@ -46,6 +56,40 @@ async function quotes(request: APIRequestContext): Promise<Row[]> {
 async function totals(request: APIRequestContext): Promise<Totals> {
   const reply = await request.get("/api/quotes");
   return ((await reply.json()) as { totals: Totals }).totals;
+}
+
+/** The quote's lines as its own document shows them. */
+async function quoteLineCells(page: Page): Promise<Cells[]> {
+  return page.locator(".quote-document-lines tbody tr").evaluateAll((rows) =>
+    rows.map((row) => {
+      const cells = Array.from(row.querySelectorAll("td")).map(
+        (cell) => cell.textContent?.trim() ?? "",
+      );
+      return {
+        description: cells[1],
+        quantity: cells[2],
+        price: cells[3],
+        amount: cells[4],
+      };
+    }),
+  );
+}
+
+/** The invoice's lines as its sheet shows them. */
+async function invoiceLineCells(page: Page): Promise<Cells[]> {
+  return page.locator(".sheet-lines tbody tr").evaluateAll((rows) =>
+    rows.map((row) => {
+      const cells = Array.from(row.querySelectorAll("td")).map(
+        (cell) => cell.textContent?.trim() ?? "",
+      );
+      return {
+        description: cells[0],
+        quantity: cells[1],
+        price: cells[2],
+        amount: cells[3],
+      };
+    }),
+  );
 }
 
 function kpi(page: Page, label: string) {
@@ -382,6 +426,117 @@ test("the PDF downloads for a sent quote, and nothing is ever deleted", async ({
     })
   ).json()) as { number: string };
   expect(created.number).toBe("QT-0013");
+
+  expect(consoleErrors()).toEqual([]);
+});
+
+test("an accepted quote makes its invoice, and the two link to each other", async ({
+  page,
+  request,
+}) => {
+  const consoleErrors = watchConsole(page);
+
+  // The sample's accepted quote whose invoice is still a draft: deleting it
+  // frees the quote to make its invoice again through the page.
+  const linked = (await quotes(request)).filter(
+    (row) => row.status === "accepted" && row.invoice_id !== null,
+  );
+  expect(linked.length, "the sample's accepted quotes").toBeGreaterThan(1);
+  let quote: Row | undefined;
+  let draftId: number | undefined;
+  for (const row of linked) {
+    const invoice = (await (
+      await request.get(`/api/invoices/${row.invoice_id}`)
+    ).json()) as { id: number; status: string };
+    if (invoice.status === "draft") {
+      quote = row;
+      draftId = invoice.id;
+      break;
+    }
+  }
+  expect(quote, "no accepted sample quote has a draft invoice").toBeTruthy();
+  const detail = (await (
+    await request.get(`/api/quotes/${quote!.id}`)
+  ).json()) as { lines: { description: string | null }[] };
+  expect(detail.lines.length).toBeGreaterThan(1);
+  const invoicesBefore = (await (
+    await request.get("/api/invoices")
+  ).json()) as {
+    id: number;
+  }[];
+
+  expect((await request.delete(`/api/invoices/${draftId}`)).status()).toBe(200);
+  expect(
+    (await quotes(request)).find((row) => row.id === quote!.id)?.invoice_id,
+  ).toBeNull();
+
+  // With no invoice and its deal still Won, the quote offers Create invoice.
+  await page.goto(`/money/quotes/${quote!.id}`);
+  await expect(
+    page.getByRole("button", { name: "Create invoice" }),
+  ).toBeVisible();
+  const fromQuote = await quoteLineCells(page);
+  expect(fromQuote).toHaveLength(detail.lines.length);
+
+  await page.getByRole("button", { name: "Create invoice" }).click();
+
+  // The draft opens with the quote's lines, quantities and prices on screen.
+  await expect(page).toHaveURL(/\/money\/invoices\/\d+$/);
+  await expect(
+    page.getByRole("heading", { name: "Draft invoice" }),
+  ).toBeVisible();
+  expect(await invoiceLineCells(page)).toEqual(fromQuote);
+  const invoiceId = Number(page.url().split("/").pop());
+  const created = (await (
+    await request.get(`/api/invoices/${invoiceId}`)
+  ).json()) as { quote_id: number | null };
+  expect(created.quote_id).toBe(quote!.id);
+
+  // The invoice links back to the quote, and the click returns to it.
+  const quoteLink = page.getByRole("link", { name: quote!.number });
+  await expect(quoteLink).toBeVisible();
+  await quoteLink.click();
+  await expect(page).toHaveURL(new RegExp(`/money/quotes/${quote!.id}$`));
+
+  // Back on the quote the same button opens the invoice instead of making one.
+  await expect(
+    page.getByRole("button", { name: "Open invoice" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Open invoice" }).click();
+  await expect(page).toHaveURL(new RegExp(`/money/invoices/${invoiceId}$`));
+
+  // A second invoice from the same quote is refused and adds no row.
+  const second = await request.post("/api/invoices", {
+    data: { quote_id: quote!.id },
+  });
+  expect(second.status()).toBe(409);
+  expect((await second.json()).detail).toBe(
+    "This quote already has an invoice.",
+  );
+  const invoicesAfter = (await (await request.get("/api/invoices")).json()) as {
+    id: number;
+  }[];
+  expect(invoicesAfter).toHaveLength(invoicesBefore.length);
+
+  // The draft's editor opens on the quote's lines, held to its subtotal.
+  await page.getByRole("button", { name: "Edit" }).click();
+  const editor = page.getByRole("dialog", { name: "Edit invoice" });
+  await expect(editor.locator(".invoice-allocation")).toContainText(
+    "Quote subtotal",
+  );
+  await expect(editor.locator(".invoice-allocation")).toContainText(
+    "Still to allocate $0.00",
+  );
+  const rows = editor.locator(".invoice-line-table tbody tr");
+  await expect(rows).toHaveCount(fromQuote.length);
+  for (const [index, line] of fromQuote.entries()) {
+    await expect(rows.nth(index).getByLabel("Description")).toHaveValue(
+      line.description,
+    );
+    await expect(rows.nth(index).getByLabel("Unit price")).toHaveValue(
+      line.price,
+    );
+  }
 
   expect(consoleErrors()).toEqual([]);
 });

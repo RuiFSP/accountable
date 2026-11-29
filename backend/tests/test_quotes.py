@@ -822,3 +822,49 @@ def test_a_quote_is_never_deleted(client):
 
     assert response.status_code == 405
     assert client.get(f"/api/quotes/{quote['id']}").status_code == 200
+
+
+def _listed(client, quote_id: int) -> dict:
+    return next(
+        row
+        for row in client.get("/api/quotes").json()["quotes"]
+        if row["id"] == quote_id
+    )
+
+
+def test_a_quote_reply_carries_its_deal_stage_and_the_id_of_its_invoice(client):
+    org = _organization(client)
+    deal = _deal(client, org["id"], name="Linked deal")
+    product = _product(client, "Linked product", 10_000)
+    quote = _created(client, deal["id"], [_line(product, 1)])
+
+    listed = _listed(client, quote["id"])
+    detail = client.get(f"/api/quotes/{quote['id']}").json()
+    assert listed["deal_stage"] == detail["deal_stage"] == "Proposal"
+    assert listed["invoice_id"] is None
+    assert detail["invoice_id"] is None
+
+    assert client.post(f"/api/quotes/{quote['id']}/send").status_code == 200
+    accepted = client.post(f"/api/quotes/{quote['id']}/accept")
+    assert accepted.status_code == 200, accepted.text
+    before = client.get(f"/api/quotes/{quote['id']}").json()
+    assert before["deal_stage"] == "Won"
+
+    created = client.post("/api/invoices", json={"quote_id": quote["id"]})
+    assert created.status_code == 201, created.text
+
+    after = client.get(f"/api/quotes/{quote['id']}").json()
+    listed = _listed(client, quote["id"])
+    invoice_id = created.json()["id"]
+    assert after["invoice_id"] == listed["invoice_id"] == invoice_id
+    # The link outlives the invoice: a voided one is still its invoice.
+    issued = client.post(
+        f"/api/invoices/{invoice_id}/issue", json={"issue_date": str(date.today())}
+    )
+    assert issued.status_code == 200, issued.text
+    assert client.post(f"/api/invoices/{invoice_id}/void").status_code == 200
+    assert client.get(f"/api/quotes/{quote['id']}").json()["invoice_id"] == invoice_id
+    # Nothing else about the quote moved when its invoice was made.
+    assert {key: value for key, value in after.items() if key != "invoice_id"} == {
+        key: value for key, value in before.items() if key != "invoice_id"
+    }

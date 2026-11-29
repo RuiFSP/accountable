@@ -1191,7 +1191,9 @@ def _invoice_lines(story_lines, deal: dict, product_ids: dict[str, int]) -> list
     ]
 
 
-def _invoices(conn: Connection, product_ids: dict[str, int], offset) -> None:
+def _invoices(
+    conn: Connection, product_ids: dict[str, int], offset, quote_by_deal: dict[int, int]
+) -> None:
     """One invoice per won deal of the year, with its lines and payments.
 
     The lines are the story's: the same ones the accepted quote offered on a
@@ -1199,7 +1201,8 @@ def _invoices(conn: Connection, product_ids: dict[str, int], offset) -> None:
     older ones. Either way they add up to the deal's value exactly, so every
     invoice's subtotal is its deal's, and the numbers are taken through
     documents.take_number the way issuing takes them, so the next one the app
-    gives out is not a repeat.
+    gives out is not a repeat. An invoice whose deal has an accepted quote
+    carries that quote's id, so the two link to each other.
     """
     settings = documents.current_settings(conn)
     today = date.today()
@@ -1221,6 +1224,7 @@ def _invoices(conn: Connection, product_ids: dict[str, int], offset) -> None:
             "organization_id": deal["organization_id"],
             "status": invoice_state.ISSUED if issued else invoice_state.DRAFT,
             "subtotal_cents": deal["value_cents"],
+            "quote_id": quote_by_deal.get(deal["id"]),
             **_attribution(next(offset)),
         }
         if issued:
@@ -1637,9 +1641,14 @@ def seed(engine: Engine) -> None:
             row["name"]: insert_sample(db.products, row) for row in _products()
         }
         quotes = _quotes(deal_ids)
+        quote_by_deal: dict[int, int] = {}
         for quote in quotes:
             lines = quote.pop("lines")
             quote_id = insert_sample(db.quotes, quote)
+            if quote["status"] == "accepted":
+                # One accepted quote per deal, so the deal's invoice below
+                # can take this id and the two link to each other.
+                quote_by_deal[quote["deal_id"]] = quote_id
             for line in _document_lines(lines, product_ids):
                 _insert(conn, db.quote_lines, {"quote_id": quote_id, **line})
         # The counter sits at the sample's last number, so the next real quote
@@ -1649,7 +1658,7 @@ def seed(engine: Engine) -> None:
         )
         for row in _bills(org_ids):
             insert_sample(db.bills, row)
-        _invoices(conn, product_ids, offset)
+        _invoices(conn, product_ids, offset, quote_by_deal)
 
 
 def create_tables(engine: Engine) -> None:

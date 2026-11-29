@@ -1,9 +1,11 @@
 """Invoices: the bill for one won deal, its lines, its payments and its PDF.
 
-An invoice is made on a won deal and adds up to the deal's value before tax. A
-draft can be changed or deleted; issuing takes its number, stores the snapshots
-and the totals, and freezes it; void keeps the number for the record. The
-backend works out every amount and never trusts totals from the browser.
+An invoice is made on a won deal and adds up to the deal's value before tax,
+or made from its accepted quote and held to the quote's subtotal instead: one
+draft on the quote's deal, carrying the quote's stored lines. A draft can be
+changed or deleted; issuing takes its number, stores the snapshots and the
+totals, and freezes it; void keeps the number for the record. The backend
+works out every amount and never trusts totals from the browser.
 """
 
 from __future__ import annotations
@@ -44,8 +46,12 @@ SortOrder = Literal["asc", "desc"]
 StatusFilter = Literal["draft", "issued", "part paid", "paid", "overdue", "void"]
 
 NOT_WON = "Only a won deal can have an invoice."
+NOT_ACCEPTED = "Only an accepted quote can make an invoice."
+EITHER_DEAL_OR_QUOTE = "Make an invoice from a deal or from a quote, not both."
 ALREADY_HAS = "This deal already has an invoice that isn't void."
+ALREADY_QUOTE = "This quote already has an invoice."
 LINES_MUST_ADD_UP = "The lines must add up to the deal's value."
+LINES_MUST_ADD_QUOTE = "The lines must add up to the quote's subtotal."
 DESCRIPTION_REQUIRED = "Each line needs a description."
 ONLY_DRAFT_CHANGED = "Only a draft can be changed."
 ONLY_DRAFT_DELETED = "Only a draft can be deleted."
@@ -80,8 +86,11 @@ class LinesIn(BaseModel):
 
 
 class InvoiceCreateIn(BaseModel):
-    deal_id: int
+    # One of the two: the deal the invoice is on, or the quote it is made from.
+    deal_id: int | None = None
+    quote_id: int | None = None
     # The form's lines, or none for the default: one line of the whole value.
+    # A quote-made invoice takes its lines from the quote and ignores these.
     lines: list[LineIn] | None = None
 
 
@@ -124,22 +133,60 @@ def list_invoices(
 def create_invoice(
     payload: InvoiceCreateIn, user: str = Depends(auth.current_user)
 ) -> dict:
-    """Start the invoice for a won deal: one line of the whole value, or the
-    lines the form saved, which must add up to the same thing."""
+    """One invoice for a won deal, or one made from its accepted quote."""
     with db.get_engine().begin() as connection:
-        deal = read_or_404(connection, db.deals, payload.deal_id, "Deal")
-        if deal["stage"] != "Won":
-            raise HTTPException(status_code=400, detail=NOT_WON)
-        _refuse_second_invoice(connection, deal["id"])
-        settings = documents.current_settings(connection)
-        if payload.lines is None:
-            rows = [_whole_value_line(deal)]
-        else:
-            rows = _checked_lines(payload.lines, deal["value_cents"])
-            _require_products(connection, rows)
-        _checked_totals(rows, settings["tax_rate_thousandths"])
-        invoice_id = _insert_invoice(connection, deal, rows, user)
-        return _one(connection, invoice_id)
+        if payload.quote_id is not None:
+            if payload.deal_id is not None:
+                raise HTTPException(status_code=400, detail=EITHER_DEAL_OR_QUOTE)
+            return _create_from_quote(connection, payload.quote_id, user)
+        if payload.deal_id is None:
+            raise HTTPException(status_code=400, detail=EITHER_DEAL_OR_QUOTE)
+        return _create_from_deal(connection, payload.deal_id, payload.lines, user)
+
+
+def _create_from_deal(
+    connection, deal_id: int, lines: list[LineIn] | None, user: str
+) -> dict:
+    """The invoice on a won deal: one line of the whole value, or the lines the
+    form saved, which must add up to the same thing."""
+    deal = read_or_404(connection, db.deals, deal_id, "Deal")
+    if deal["stage"] != "Won":
+        raise HTTPException(status_code=400, detail=NOT_WON)
+    _refuse_second_invoice(connection, deal["id"])
+    settings = documents.current_settings(connection)
+    if lines is None:
+        rows = [_whole_value_line(deal)]
+    else:
+        rows = _checked_lines(lines, deal["value_cents"], LINES_MUST_ADD_UP)
+        _require_products(connection, rows)
+    _checked_totals(rows, settings["tax_rate_thousandths"])
+    invoice_id = _insert_invoice(connection, deal, rows, user)
+    return _one(connection, invoice_id)
+
+
+def _create_from_quote(connection, quote_id: int, user: str) -> dict:
+    """The invoice made from an accepted quote: the quote's own stored lines on
+    its deal, held to the quote's subtotal rather than the deal's value.
+
+    The lines come from the quote, never from the request: what the browser
+    sends on this path is ignored.
+    """
+    quote = read_or_404(connection, db.quotes, quote_id, "Quote")
+    if quote["status"] != "accepted":
+        raise HTTPException(status_code=400, detail=NOT_ACCEPTED)
+    deal = read_or_404(connection, db.deals, quote["deal_id"], "Deal")
+    if deal["stage"] != "Won":
+        raise HTTPException(status_code=400, detail=NOT_WON)
+    # One invoice per quote, void ones included, and the deal keeps the rule
+    # it has always had.
+    _refuse_second_quote_invoice(connection, quote["id"])
+    _refuse_second_invoice(connection, deal["id"])
+    settings = documents.current_settings(connection)
+    quote_lines, subtotal_cents = _quote_lines(connection, quote["id"])
+    rows = _checked_lines(quote_lines, subtotal_cents, LINES_MUST_ADD_QUOTE)
+    _checked_totals(rows, settings["tax_rate_thousandths"])
+    invoice_id = _insert_invoice(connection, deal, rows, user, quote["id"])
+    return _one(connection, invoice_id)
 
 
 @router.get("/{invoice_id}")
@@ -158,7 +205,12 @@ def update_invoice(
         if invoice["status"] != invoice_state.DRAFT:
             raise HTTPException(status_code=409, detail=ONLY_DRAFT_CHANGED)
         deal = read_or_404(connection, db.deals, invoice["deal_id"], "Deal")
-        rows = _checked_lines(payload.lines, deal["value_cents"])
+        if invoice["quote_id"] is None:
+            target_cents, message = deal["value_cents"], LINES_MUST_ADD_UP
+        else:
+            _, target_cents = _quote_lines(connection, invoice["quote_id"])
+            message = LINES_MUST_ADD_QUOTE
+        rows = _checked_lines(payload.lines, target_cents, message)
         _require_products(connection, rows)
         settings = documents.current_settings(connection)
         _checked_totals(rows, settings["tax_rate_thousandths"])
@@ -389,16 +441,20 @@ def _checked_totals(lines: list[dict], rate_thousandths: int) -> tax.Totals:
     return sums
 
 
-def _checked_lines(lines: list[LineIn], deal_value_cents: int) -> list[dict]:
-    """Each line checked and trimmed, then held to the deal's value."""
+def _checked_lines(
+    lines: list[LineIn], expected_cents: int, message: str
+) -> list[dict]:
+    """Each line checked and trimmed, then held to the amount it must reach:
+    the deal's value on an invoice made on the deal, the quote's subtotal on
+    one made from a quote — the two targets the two messages name."""
     rows = [_checked_line(line, position) for position, line in enumerate(lines)]
     subtotal = sum(
         tax.line_amount(row["quantity"], row["unit_price_cents"]) for row in rows
     )
     if subtotal > tax.MAX_AMOUNT_CENTS:
         raise HTTPException(status_code=400, detail=tax.AMOUNT_MESSAGE)
-    if subtotal != deal_value_cents:
-        raise HTTPException(status_code=400, detail=LINES_MUST_ADD_UP)
+    if subtotal != expected_cents:
+        raise HTTPException(status_code=400, detail=message)
     return rows
 
 
@@ -442,11 +498,60 @@ def _refuse_second_invoice(connection, deal_id: int) -> None:
         raise HTTPException(status_code=409, detail=ALREADY_HAS)
 
 
-def _insert_invoice(connection, deal: dict, rows: list[dict], user: str) -> int:
+def _refuse_second_quote_invoice(connection, quote_id: int) -> None:
+    """A quote takes one invoice, void ones included, checked here and by the
+    unique index on ``quote_id``."""
+    found = connection.execute(
+        select(func.count())
+        .select_from(db.invoices)
+        .where(db.invoices.c.quote_id == quote_id)
+    ).scalar_one()
+    if found:
+        raise HTTPException(status_code=409, detail=ALREADY_QUOTE)
+
+
+def _quote_lines(connection, quote_id: int) -> tuple[list[LineIn], int]:
+    """The quote's stored lines as the invoice's own, and the subtotal they
+    reach: the amount a quote-made invoice's lines must keep adding up to,
+    from creation through every later save.
+
+    A line keeps the quote's description; a line with none of its own is named
+    after its product, the way a line written from a product in the invoice
+    form reads. The quote's own sums never round, so the subtotal here is
+    exactly what the stored lines add to.
+    """
+    rows = (
+        connection.execute(
+            select(db.quote_lines)
+            .where(db.quote_lines.c.quote_id == quote_id)
+            .order_by(db.quote_lines.c.position)
+        )
+        .mappings()
+        .all()
+    )
+    lines = [
+        LineIn(
+            product_id=row["product_id"],
+            description=row["description"] or row["product_name"],
+            quantity=row["quantity"],
+            unit_price_cents=row["unit_price_cents"],
+        )
+        for row in rows
+    ]
+    subtotal = sum(
+        tax.line_amount(line.quantity, line.unit_price_cents) for line in lines
+    )
+    return lines, subtotal
+
+
+def _insert_invoice(
+    connection, deal: dict, rows: list[dict], user: str, quote_id: int | None = None
+) -> int:
     values = stamp_created(
         {
             "deal_id": deal["id"],
             "organization_id": deal["organization_id"],
+            "quote_id": quote_id,
             "status": invoice_state.DRAFT,
             "subtotal_cents": sum(
                 tax.line_amount(row["quantity"], row["unit_price_cents"])
@@ -458,9 +563,11 @@ def _insert_invoice(connection, deal: dict, rows: list[dict], user: str) -> int:
     try:
         result = connection.execute(db.invoices.insert().values(**values))
     except IntegrityError:
-        # A second invoice for the same deal landed at the same moment and the
-        # partial unique index refused it.
-        raise HTTPException(status_code=409, detail=ALREADY_HAS) from None
+        # A second invoice for the same deal, or for the same quote, landed at
+        # the same moment and the unique index under it refused it. The quote's
+        # own message names the path that raced.
+        detail = ALREADY_QUOTE if quote_id is not None else ALREADY_HAS
+        raise HTTPException(status_code=409, detail=detail) from None
     invoice_id = db.inserted_id(result)
     _insert_lines(connection, invoice_id, rows)
     return invoice_id
@@ -628,6 +735,7 @@ def _reply_row(
             "id",
             "number",
             "deal_id",
+            "quote_id",
             "organization_id",
             "deal_name",
             "organization_name",

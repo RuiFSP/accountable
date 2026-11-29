@@ -10,6 +10,7 @@ import {
 import {
   api,
   logoDataUrl,
+  type CompanySettings,
   type InvoiceDetail,
   type InvoiceLineInput,
   type Payment,
@@ -34,6 +35,7 @@ import {
   statusTone,
 } from "../../lib/invoice";
 import { formatUsdWithCents, parseUsdToCents } from "../../lib/money";
+import { formatTaxRate } from "../../lib/settings";
 
 const AMOUNT_INVALID = "Enter an amount in US dollars, for example 1,250.00.";
 
@@ -58,6 +60,62 @@ function sheetOf(invoice: InvoiceDetail): InvoiceSheet {
     tax_cents: invoice.tax_cents,
     total_cents: invoice.total_cents,
   };
+}
+
+/** Fetch one quote for the two places below, only when there is one. */
+function useQuote(quoteId: number | null) {
+  return useQuery({
+    queryKey: ["quote", quoteId],
+    queryFn: () => api.quotes.get(quoteId as number),
+    enabled: quoteId !== null,
+  });
+}
+
+/**
+ * The link back to the quote this invoice was made from, by its number: the
+ * page links the two records to each other.
+ */
+function QuoteLink({ quoteId }: { quoteId: number | null }) {
+  const quote = useQuote(quoteId).data;
+  if (quote === undefined) {
+    return null;
+  }
+  return (
+    <>
+      {" · "}
+      <Link to={`/money/quotes/${quote.id}`}>{quote.number}</Link>
+    </>
+  );
+}
+
+/**
+ * The rate notice beside the totals: a draft made from a quote whose sent tax
+ * rate no longer matches Settings, and it names both rates. On the screen only,
+ * never inside InvoicePreview, so it can never reach the document or its PDF.
+ */
+function QuoteRateNotice({
+  quoteId,
+  draft,
+  settings,
+}: {
+  quoteId: number | null;
+  draft: boolean;
+  settings: CompanySettings | undefined;
+}) {
+  const quote = useQuote(quoteId).data;
+  if (!draft || settings === undefined || quote === undefined) {
+    return null;
+  }
+  if (quote.tax_rate_thousandths === settings.tax_rate_thousandths) {
+    return null;
+  }
+  return (
+    <p className="quote-rate-notice" role="status">
+      Tax on this draft comes from Settings at{" "}
+      {formatTaxRate(settings.tax_rate_thousandths)}%, but the quote it was made
+      from was sent at {formatTaxRate(quote.tax_rate_thousandths)}%.
+    </p>
+  );
 }
 
 /** Paid against still owed, named in text as well as drawn. */
@@ -501,6 +559,7 @@ export default function InvoicePage() {
           {invoice.organization_name}
         </Link>{" "}
         · <Link to={`/deals/${invoice.deal_id}`}>{invoice.deal_name}</Link>
+        <QuoteLink quoteId={invoice.quote_id} />
       </p>
 
       <InvoiceActions
@@ -514,6 +573,11 @@ export default function InvoicePage() {
       {invoice.status !== "draft" && invoice.status !== "void" ? (
         <PaidBar invoice={invoice} />
       ) : null}
+      <QuoteRateNotice
+        quoteId={invoice.quote_id}
+        draft={invoice.status === "draft"}
+        settings={settings}
+      />
 
       <div className="invoice-document">
         {settings ? (

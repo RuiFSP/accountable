@@ -64,8 +64,11 @@ def _base_stmt():
         select(
             db.quotes,
             db.deals.c.name.label("deal_name"),
+            db.deals.c.stage.label("deal_stage"),
             db.deals.c.organization_id,
             db.organizations.c.name.label("organization_name"),
+            # One invoice per quote, so the id at most one row can have.
+            db.invoices.c.id.label("invoice_id"),
         )
         .select_from(db.quotes)
         .join(db.deals, db.quotes.c.deal_id == db.deals.c.id)
@@ -74,6 +77,7 @@ def _base_stmt():
             db.deals.c.organization_id == db.organizations.c.id,
             isouter=True,
         )
+        .outerjoin(db.invoices, db.invoices.c.quote_id == db.quotes.c.id)
     )
 
 
@@ -119,9 +123,13 @@ def _row(quote: dict, lines: list[dict], settings: dict) -> dict:
         "number": quote["number"],
         "deal_id": quote["deal_id"],
         "deal_name": quote["deal_name"],
+        "deal_stage": quote["deal_stage"],
         "organization_id": quote["organization_id"],
         "organization_name": quote["organization_name"],
         "status": _displayed_status(quote, date.today()),
+        # The quote's invoice while it has one — void ones included, so the
+        # page keeps offering to open it rather than to make another.
+        "invoice_id": quote["invoice_id"],
         "created_at": quote["created_at"],
         "valid_until": quote["valid_until"],
         "tax_label": label,

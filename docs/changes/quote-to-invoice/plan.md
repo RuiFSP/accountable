@@ -30,7 +30,7 @@ Based on `docs/changes/quote-to-invoice/intent.md` (the bar) and `docs/spec.md` 
 - `frontend/src/api/client.ts` — `InvoiceDetail` gains `quote_id: number | null`; `InvoiceCreateInput` becomes the deal with optional lines, or the quote's id, commented either way.
 - `frontend/src/api/quotes.ts` — `QuoteDetail` gains `deal_stage: Stage` and `invoice_id: number | null`.
 - `frontend/src/pages/money/Quote.tsx` — the button rule (status, `deal_stage`, `invoice_id`), the create call through `invoicesApi.create({ quote_id })`, the invalidations, the navigation and the error line it already has.
-- `frontend/src/pages/money/Invoice.tsx` — the quote link (conditional `["quote", quote_id]` query for its number and frozen rate), the notice beside the paid totals while a linked invoice is a draft, and the label it passes the form.
+- `frontend/src/pages/money/Invoice.tsx` — the quote link (conditional `["quote", quote_id]` query for its number and frozen rate), the notice beside the paid totals while a linked invoice is a draft, and the invoice it hands the form, which labels the allocation row from the invoice's own `quote_id`.
 - `frontend/src/components/InvoiceForm.tsx` — the allocation row's first figure labeled `Quote subtotal` for a quote-made draft.
 - `frontend/src/pages/money/Quote.test.tsx`, `Invoice.test.tsx`, `components/InvoiceForm.test.tsx` — the new tests and the mocks that gain the new required reply fields (the compiler lists any missed); `frontend/src/pages/Deal.test.tsx`, `routes.test.tsx`, `routes.extra.test.tsx`, `QuoteForm.test.tsx` — mock fixtures gain the fields where they build a `QuoteDetail` or `InvoiceDetail`.
 

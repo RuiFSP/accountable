@@ -3,7 +3,7 @@
  * server; a page only ever sends quantities and unit prices.
  */
 
-import type { Attribution } from "./client";
+import type { Attribution, Stage } from "./client";
 import { post, put, request } from "./client";
 import { currentToken, endSession } from "../lib/session";
 
@@ -53,6 +53,10 @@ export interface Quote extends Attribution {
 }
 
 export interface QuoteDetail extends Quote {
+  /** The deal's stage now, so the page can work out what it may offer. */
+  deal_stage: Stage;
+  /** The quote's invoice while it has one, void ones included. */
+  invoice_id: number | null;
   lines: QuoteLine[];
   company: CompanyBlock;
   contact_name: string | null;

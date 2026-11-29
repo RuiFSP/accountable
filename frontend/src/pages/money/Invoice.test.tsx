@@ -17,12 +17,14 @@ import {
   type InvoiceDetail,
 } from "../../api/client";
 import { downloadPdf, invoicesApi } from "../../api/invoices";
+import type { QuoteDetail } from "../../api/quotes";
 import InvoicePage from "./Invoice";
 
 vi.mock("../../api/client", () => ({
   api: {
     settings: { get: vi.fn() },
     products: { list: vi.fn() },
+    quotes: { get: vi.fn() },
   },
   logoDataUrl: vi.fn(),
 }));
@@ -65,6 +67,7 @@ function invoiceWith(overrides: Partial<InvoiceDetail> = {}): InvoiceDetail {
     id: 4,
     number: "INV-0007",
     deal_id: 1,
+    quote_id: null,
     organization_id: 7,
     deal_name: "Store rollout",
     organization_name: "Northwind Traders",
@@ -108,6 +111,53 @@ function invoiceWith(overrides: Partial<InvoiceDetail> = {}): InvoiceDetail {
   };
 }
 
+/** An ordinary draft of the same invoice, the editor's own shape. */
+function draftWith(overrides: Partial<InvoiceDetail> = {}): InvoiceDetail {
+  return invoiceWith({
+    number: null,
+    status: "draft",
+    issue_date: null,
+    due_date: null,
+    paid_cents: 0,
+    balance_cents: null,
+    payments: [],
+    ...overrides,
+  });
+}
+
+/** The quote a linked invoice was made from, as its page fetches it. */
+function quoteWith(overrides: Partial<QuoteDetail> = {}): QuoteDetail {
+  return {
+    id: 9,
+    number: "QT-0005",
+    deal_id: 1,
+    deal_name: "Store rollout",
+    deal_stage: "Won",
+    organization_id: 7,
+    organization_name: "Northwind Traders",
+    status: "accepted",
+    created_at: "2026-11-20",
+    valid_until: "2026-12-20",
+    tax_label: "Sales tax",
+    tax_rate_thousandths: 8875,
+    subtotal_cents: 100_000,
+    tax_cents: 8_875,
+    total_cents: 108_875,
+    created_by: "alex@brightloop.example",
+    updated_by: "alex@brightloop.example",
+    invoice_id: 4,
+    lines: [],
+    company: {
+      name: "Brightloop",
+      address: null,
+      email: null,
+      phone: null,
+    },
+    contact_name: null,
+    ...overrides,
+  };
+}
+
 /**
  * The page at `entry`, with the invoice as it first arrives and, for a test
  * that changes it, what the next fetch answers.
@@ -131,6 +181,7 @@ function renderPage(
         <Routes>
           <Route path="/money/invoices/:id" element={<InvoicePage />} />
           <Route path="/money/invoices" element={<p>Invoice list</p>} />
+          <Route path="/money/quotes/:id" element={<p>Quote page</p>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -426,5 +477,59 @@ describe("the invoice page", () => {
 
     expect(await screen.findByText("Invoice list")).toBeTruthy();
     expect(invoicesApi.remove).toHaveBeenCalledWith(4);
+  });
+
+  it("links back to the quote by its number and opens it", async () => {
+    vi.mocked(api.quotes.get).mockResolvedValue(quoteWith());
+    renderPage("/money/invoices/4", invoiceWith({ quote_id: 9 }));
+
+    const link = await screen.findByRole("link", { name: "QT-0005" });
+    expect(link.getAttribute("href")).toBe("/money/quotes/9");
+    await waitFor(() => expect(api.quotes.get).toHaveBeenCalledWith(9));
+
+    fireEvent.click(link);
+
+    expect(await screen.findByText("Quote page")).toBeTruthy();
+  });
+
+  it("fetches the quote only when the invoice has one", async () => {
+    renderPage("/money/invoices/4");
+
+    await screen.findByRole("heading", { name: "INV-0007" });
+    expect(api.quotes.get).not.toHaveBeenCalled();
+    expect(screen.queryByRole("link", { name: /^QT-/ })).toBeNull();
+  });
+
+  it("names both rates in the notice when Settings has moved since the quote", async () => {
+    vi.mocked(api.quotes.get).mockResolvedValue(
+      quoteWith({ tax_rate_thousandths: 5_000 }),
+    );
+    renderPage("/money/invoices/4", draftWith({ quote_id: 9 }));
+
+    const notice = await screen.findByText(/comes from Settings at/);
+    expect(notice.textContent).toMatch(/Settings at 8\.875%/);
+    expect(notice.textContent).toMatch(/quote it was made from was sent at 5%/);
+    // Beside the totals and outside the document: it can never reach the PDF.
+    expect(document.querySelector(".invoice-document")).toBeTruthy();
+    expect(document.querySelector(".invoice-document")?.contains(notice)).toBe(
+      false,
+    );
+    expect(notice.closest(".invoice-sheet")).toBeNull();
+  });
+
+  it("shows no notice when the rates match and none once the invoice issues", async () => {
+    vi.mocked(api.quotes.get).mockResolvedValue(quoteWith());
+    renderPage("/money/invoices/4", draftWith({ quote_id: 9 }));
+    await screen.findByRole("heading", { name: "Draft invoice" });
+    expect(screen.queryByText(/comes from Settings at/)).toBeNull();
+
+    cleanup();
+    // Issued with the rate still moved: the notice is gone for good.
+    vi.mocked(api.quotes.get).mockResolvedValue(
+      quoteWith({ tax_rate_thousandths: 5_000 }),
+    );
+    renderPage("/money/invoices/4", invoiceWith({ quote_id: 9 }));
+    await screen.findByRole("heading", { name: "INV-0007" });
+    expect(screen.queryByText(/comes from Settings at/)).toBeNull();
   });
 });

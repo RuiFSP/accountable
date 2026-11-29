@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { api } from "../../api/client";
+import { invoicesApi } from "../../api/invoices";
 import type { QuoteDetail, QuoteInput, QuoteStatus } from "../../api/quotes";
 import QuoteDocument, {
   type QuoteDocumentModel,
@@ -12,9 +13,10 @@ import RecordAttribution from "../../components/RecordAttribution";
 import { STATUS_TONES, statusLabel } from "../../components/QuotePanels";
 import StatusBadge from "../../components/StatusBadge";
 
-type Action = "edit" | "send" | "accept" | "decline" | "copy" | "download";
+type QuoteAction = "edit" | "send" | "accept" | "decline" | "copy" | "download";
+type Action = QuoteAction | "createInvoice" | "openInvoice";
 
-const ACTIONS: Record<QuoteStatus, Action[]> = {
+const ACTIONS: Record<QuoteStatus, QuoteAction[]> = {
   draft: ["edit", "send"],
   sent: ["accept", "decline", "copy", "download"],
   expired: ["accept", "decline", "copy", "download"],
@@ -22,7 +24,7 @@ const ACTIONS: Record<QuoteStatus, Action[]> = {
   declined: ["copy", "download"],
 };
 
-const ACTION_LABELS: Record<Action, string> = {
+const ACTION_LABELS: Record<QuoteAction, string> = {
   edit: "Edit",
   send: "Send",
   accept: "Accept",
@@ -30,6 +32,23 @@ const ACTION_LABELS: Record<Action, string> = {
   copy: "Copy",
   download: "Download PDF",
 };
+
+/**
+ * The invoice action, worked out in one place from what the reply carries:
+ * open the invoice the quote already has, make one while the quote is
+ * accepted and its deal is still Won, or offer nothing the API would refuse.
+ */
+function invoiceAction(
+  quote: QuoteDetail,
+): { action: "createInvoice" | "openInvoice"; label: string } | null {
+  if (quote.invoice_id !== null) {
+    return { action: "openInvoice", label: "Open invoice" };
+  }
+  if (quote.status === "accepted" && quote.deal_stage === "Won") {
+    return { action: "createInvoice", label: "Create invoice" };
+  }
+  return null;
+}
 
 function documentFor(quote: QuoteDetail): QuoteDocumentModel {
   return {
@@ -109,6 +128,19 @@ function QuoteView({ quoteId }: { quoteId: number }) {
         const copy = await api.quotes.copy(quoteId);
         await queryClient.invalidateQueries({ queryKey: ["quotes"] });
         navigate(`/money/quotes/${copy.id}`);
+      } else if (action === "openInvoice") {
+        navigate(`/money/invoices/${quote.invoice_id}`);
+      } else if (action === "createInvoice") {
+        const created = await invoicesApi.create({ quote_id: quote.id });
+        // The reply is the proof of what was stored: every list its result
+        // changes moves with it, and the page opens the invoice it made.
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["quote", quoteId] }),
+          queryClient.invalidateQueries({ queryKey: ["quotes"] }),
+          queryClient.invalidateQueries({ queryKey: ["invoices"] }),
+          queryClient.invalidateQueries({ queryKey: ["deals"] }),
+        ]);
+        navigate(`/money/invoices/${created.id}`);
       } else {
         const saved =
           action === "send"
@@ -129,6 +161,8 @@ function QuoteView({ quoteId }: { quoteId: number }) {
     }
   };
 
+  const invoiceButton = invoiceAction(quote);
+
   return (
     <div>
       <Link className="back-link" to="/money/quotes">
@@ -141,6 +175,15 @@ function QuoteView({ quoteId }: { quoteId: number }) {
         </StatusBadge>
       </div>
       <div className="page-actions">
+        {invoiceButton ? (
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => act(invoiceButton.action)}
+          >
+            {invoiceButton.label}
+          </button>
+        ) : null}
         {ACTIONS[quote.status].map((action) => (
           <button
             key={action}

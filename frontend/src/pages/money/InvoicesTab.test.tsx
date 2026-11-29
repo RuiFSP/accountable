@@ -28,6 +28,7 @@ function invoiceWith(overrides: Partial<InvoiceDetail> = {}): InvoiceDetail {
     id: 1,
     number: "INV-0001",
     deal_id: 1,
+    quote_id: null,
     organization_id: 7,
     deal_name: "Store rollout",
     organization_name: "Northwind Traders",
