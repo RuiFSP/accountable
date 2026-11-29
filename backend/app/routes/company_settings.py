@@ -163,6 +163,22 @@ def get_settings() -> dict:
         return _as_reply(documents.current_settings(connection))
 
 
+def _locked_settings(connection) -> dict:
+    """The settings row, after taking it for this transaction.
+
+    The same no-op-update lock `_locked_bill` takes: the row is held until
+    this transaction ends, so the pair the opening entry is decided from —
+    whether it changed, and from what — is the pair the row holds now rather
+    than one read before another save wrote.
+    """
+    connection.execute(
+        db.company_settings.update()
+        .where(db.company_settings.c.id == 1)
+        .values(updated_by=db.company_settings.c.updated_by)
+    )
+    return documents.current_settings(connection)
+
+
 @router.put("")
 def save_settings(
     payload: CompanySettingsIn, user: str = Depends(auth.current_user)
@@ -170,7 +186,7 @@ def save_settings(
     """Replace every setting, crediting the user only when a stored value differs."""
     values = _checked(payload)
     with db.get_engine().begin() as connection:
-        existing = documents.current_settings(connection)
+        existing = _locked_settings(connection)
         if any(existing[name] != value for name, value in values.items()):
             values["updated_by"] = user
             values["updated_at"] = datetime.now(UTC).replace(tzinfo=None)

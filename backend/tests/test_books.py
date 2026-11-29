@@ -8,9 +8,13 @@ from ``test_books_checks.py``.
 """
 
 from datetime import UTC, date, datetime, timedelta
+from threading import Barrier, Thread
 
+import app.routes.bills as bills_route
+import app.routes.company_settings as settings_route
 import pytest
 from app import auth, db
+from app.main import app as local_app
 from sqlalchemy import create_engine, select
 from test_books_checks import (
     assert_every_entry_balances,
@@ -719,4 +723,202 @@ def test_a_refused_payment_posts_nothing(client, engine):
         # The issue posted; the payment the API refused posted nothing.
         assert [entry["event"] for entry in _entries(connection)] == ["issue_invoice"]
         assert _entries(connection, "payment") == []
+    _holds(engine)
+
+
+def _meet_at_the_lock(monkeypatch, module, name: str) -> None:
+    """Stop two requests just before they take the same row's lock.
+
+    The barrier sits inside the route, before the lock, so neither request
+    holds anything while it waits: they then race for the row and the one
+    that loses reads the winner's committed state — which is exactly what the
+    tests below are about. The timeout turns a request that never arrives
+    into a failure rather than a hang.
+    """
+    barrier = Barrier(2)
+    original = getattr(module, name)
+
+    def wait_then_lock(*args):
+        barrier.wait(timeout=30)
+        return original(*args)
+
+    monkeypatch.setattr(module, name, wait_then_lock)
+
+
+def _together(**calls) -> dict[str, int]:
+    """Run each callable on its own thread, all started at once, and give
+    back each one's status code under the name it was given."""
+    codes: dict[str, int] = {}
+
+    def run(name, call):
+        codes[name] = call().status_code
+
+    threads = [Thread(target=run, args=args) for args in calls.items()]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    return codes
+
+
+def _edited(bill: dict) -> dict:
+    """The same bill saved with a new date, category and amount."""
+    return {
+        "organization_id": bill["organization_id"],
+        "bill_number": bill["bill_number"],
+        "bill_date": BILLED_AGAIN_ON.isoformat(),
+        "due_date": bill["due_date"],
+        "category": "Travel",
+        "amount_cents": 64_000,
+        "tax_cents": 5_120,
+        "notes": bill["notes"],
+    }
+
+
+def test_marking_paid_twice_at_once_posts_one_entry(
+    engine, client, client_for, sign_in_as, monkeypatch
+):
+    """The two requests take turns: the second reads the row the first wrote,
+    finds the bill already paid and posts nothing, so one payment is one
+    entry rather than two."""
+    organization = _organization(client)
+    bill = _bill(client, organization["id"])
+    _meet_at_the_lock(monkeypatch, bills_route, "_locked_bill")
+
+    def pay():
+        local = client_for(local_app, sign_in_as())
+        return local.post(
+            f"/api/bills/{bill['id']}/paid", json={"day": PAID_ON.isoformat()}
+        )
+
+    codes = _together(first=pay, second=pay)
+
+    assert codes == {"first": 200, "second": 200}
+    with engine.connect() as connection:
+        assert [
+            entry["event"] for entry in _entries(connection, "bill", bill["id"])
+        ] == ["add_bill", "pay_bill"]
+    _holds(engine)
+
+
+def test_marking_unpaid_twice_at_once_reverses_once(
+    engine, client, client_for, sign_in_as, monkeypatch
+):
+    """One reversal, not two: reversing the same entry twice would leave the
+    books with a credit that nothing balances."""
+    organization = _organization(client)
+    bill = _bill(client, organization["id"])
+    paid = client.post(
+        f"/api/bills/{bill['id']}/paid", json={"day": PAID_ON.isoformat()}
+    )
+    assert paid.status_code == 200, paid.text
+    _meet_at_the_lock(monkeypatch, bills_route, "_locked_bill")
+
+    def unpaid():
+        local = client_for(local_app, sign_in_as())
+        return local.post(f"/api/bills/{bill['id']}/unpaid")
+
+    codes = _together(first=unpaid, second=unpaid)
+
+    assert codes == {"first": 200, "second": 200}
+    with engine.connect() as connection:
+        assert [
+            entry["event"] for entry in _entries(connection, "bill", bill["id"])
+        ] == ["add_bill", "pay_bill", "unpay_bill"]
+    _holds(engine)
+
+
+def test_editing_a_bill_while_it_is_being_paid_moves_both_entries(
+    engine, client, client_for, sign_in_as, monkeypatch
+):
+    """Whichever wins, the cash entry ends at the edited total: the edit sees
+    the paid bill and moves its cash entry, or the payment sees the edited
+    bill and takes its new amount. Deciding from a read taken before the lock
+    would leave Payable at one figure and the records at another."""
+    organization = _organization(client)
+    bill = _bill(client, organization["id"])
+    _meet_at_the_lock(monkeypatch, bills_route, "_locked_bill")
+
+    def edit():
+        local = client_for(local_app, sign_in_as())
+        return local.put(f"/api/bills/{bill['id']}", json=_edited(bill))
+
+    def pay():
+        local = client_for(local_app, sign_in_as())
+        return local.post(
+            f"/api/bills/{bill['id']}/paid", json={"day": PAID_ON.isoformat()}
+        )
+
+    codes = _together(edit=edit, pay=pay)
+
+    assert codes == {"edit": 200, "pay": 200}
+    with engine.connect() as connection:
+        # The old expense cancelled, the new one standing, and one cash line
+        # at the same amount — never the new expense against the old cash.
+        assert _net(connection) == {"expense_travel": 69_120, "cash": -69_120}
+    _holds(engine)
+
+
+def test_deleting_a_bill_while_it_is_being_paid_leaves_no_entry_behind(
+    engine, client, client_for, sign_in_as, monkeypatch
+):
+    """Delete first and the payment finds no bill to post against; payment
+    first and the delete takes both entries with it. A pay entry outliving
+    its bill would leave Payable holding money nothing owes."""
+    organization = _organization(client)
+    bill = _bill(client, organization["id"])
+    _meet_at_the_lock(monkeypatch, bills_route, "_locked_bill")
+
+    def delete():
+        local = client_for(local_app, sign_in_as())
+        return local.delete(f"/api/bills/{bill['id']}")
+
+    def pay():
+        local = client_for(local_app, sign_in_as())
+        return local.post(
+            f"/api/bills/{bill['id']}/paid", json={"day": PAID_ON.isoformat()}
+        )
+
+    codes = _together(delete=delete, pay=pay)
+
+    assert codes["delete"] == 200
+    assert codes["pay"] in (200, 404)
+    assert client.get("/api/bills").json() == []
+    with engine.connect() as connection:
+        events = [entry["event"] for entry in _entries(connection, "bill", bill["id"])]
+    assert events in (
+        ["add_bill", "delete_bill"],
+        ["add_bill", "pay_bill", "delete_bill", "delete_bill"],
+    )
+    _holds(engine)
+
+
+def test_saving_the_opening_pair_twice_at_once_posts_one_entry(
+    engine, client, client_for, sign_in_as, monkeypatch
+):
+    """One pair, one entry. The four checks cannot see a double post here —
+    cash and Owner's equity are not among them — so this asserts the entry
+    itself: the second save reads the row the first wrote and finds the pair
+    already standing."""
+    _meet_at_the_lock(monkeypatch, settings_route, "_locked_settings")
+
+    def save():
+        local = client_for(local_app, sign_in_as())
+        payload = local.get("/api/settings").json()
+        payload.update(
+            opening_balance_cents=1_000_000,
+            opening_balance_date=OPENED_ON.isoformat(),
+        )
+        return local.put("/api/settings", json=payload)
+
+    codes = _together(first=save, second=save)
+
+    assert codes == {"first": 200, "second": 200}
+    with engine.connect() as connection:
+        entries = _entries(connection, "settings", 1)
+        assert [entry["event"] for entry in entries] == ["opening_balance"]
+        assert _legs(connection, entries[0]["id"]) == {
+            ("cash", 1_000_000, None),
+            ("owners_equity", None, 1_000_000),
+        }
     _holds(engine)

@@ -101,6 +101,27 @@ def _row(connection, bill_id: int) -> dict:
     return bill
 
 
+def _locked_bill(connection, bill_id: int) -> dict:
+    """The bill, after taking its row for this transaction.
+
+    The no-op update is the lock on both databases, the way `_locked_invoice`
+    locks an invoice: it begins SQLite's write transaction and holds the row on
+    Postgres until this transaction ends, so the state read after it cannot
+    move under another request. Every posting decision is made from this read —
+    whether the bill is paid, what it comes to, whether anything changed — so
+    two overlapping writes take turns and the second sees the first's committed
+    state instead of deciding from a row that has already moved.
+    """
+    locked = connection.execute(
+        db.bills.update()
+        .where(db.bills.c.id == bill_id)
+        .values(updated_by=db.bills.c.updated_by)
+    )
+    if locked.rowcount == 0:
+        raise HTTPException(status_code=404, detail="Bill not found")
+    return read_or_404(connection, db.bills, bill_id, "Bill")
+
+
 def _number(
     connection,
     organization_id: int,
@@ -261,7 +282,7 @@ def update_bill(
     user: str = Depends(auth.current_user),
 ) -> dict:
     with db.get_engine().begin() as connection:
-        existing = read_or_404(connection, db.bills, bill_id, "Bill")
+        existing = _locked_bill(connection, bill_id)
         values = payload.model_dump()
         require_exists(
             connection, db.organizations, values["organization_id"], "Organization"
@@ -304,7 +325,7 @@ def update_bill(
 @router.delete("/{bill_id}")
 def delete_bill(bill_id: int, user: str = Depends(auth.current_user)) -> dict:
     with db.get_engine().begin() as connection:
-        existing = read_or_404(connection, db.bills, bill_id, "Bill")
+        existing = _locked_bill(connection, bill_id)
         # What stands for the bill goes, and its cash entry too while it is
         # paid — both reversed, never deleted.
         _cancel(connection, bill_id, ("add_bill", "change_bill"), "delete_bill", user)
@@ -322,7 +343,7 @@ def mark_paid(
     user: str = Depends(auth.current_user),
 ) -> dict:
     with db.get_engine().begin() as connection:
-        existing = read_or_404(connection, db.bills, bill_id, "Bill")
+        existing = _locked_bill(connection, bill_id)
         day = payload.day if payload and payload.day else date.today()
         values = stamp_updated(existing, {"paid_date": day}, user)
         changed = "updated_by" in values
@@ -358,7 +379,7 @@ def mark_paid(
 @router.post("/{bill_id}/unpaid")
 def mark_unpaid(bill_id: int, user: str = Depends(auth.current_user)) -> dict:
     with db.get_engine().begin() as connection:
-        existing = read_or_404(connection, db.bills, bill_id, "Bill")
+        existing = _locked_bill(connection, bill_id)
         values = stamp_updated(existing, {"paid_date": None}, user)
         changed = "updated_by" in values
         connection.execute(
