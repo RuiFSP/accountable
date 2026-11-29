@@ -11,8 +11,8 @@ A small business keeps track of its customers and sales in spreadsheets, inboxes
 Accountable is a business management system: a sales CRM that will grow into a full Business OS, including ERP. Today it is a sales CRM, a price list, a quoting and invoicing tool and a record of the bills the business owes its suppliers, for a small team, on the web — a private Salesforce that does the everyday CRM essentials really well. It feels sharp, modern and professional, and is a pleasure to use.
 
 - A small team shares one Accountable on the web: everyone signs in with an email and password and works on the same organizations, contacts, deals, products, quotes, invoices and bills.
-- A quote turns the price list into an offer on a deal: pick products, set the quantities, watch the customer's document take shape beside the form, then send it as a PDF and record the answer. Accepting a quote wins the deal.
-- For a won deal you make the invoice, issue it and record the payments as they arrive, and download the PDF the customer gets — and the dashboard's Money section shows what customers owe and how late they are.
+- A quote turns the price list into an offer on a deal: pick products, set the quantities, watch the customer's document take shape beside the form, then send it as a PDF and record the answer. Accepting a quote wins the deal, and the accepted quote makes its invoice with one button.
+- For a won deal you make the invoice — on the deal or from its accepted quote — issue it and record the payments as they arrive, and download the PDF the customer gets — and the dashboard's Money section shows what customers owe and how late they are.
 - The bills the business receives from suppliers are recorded in Money: the list shows what is unpaid, what is overdue and what has been paid, and the dashboard shows what is owed and what is due next.
 - The dashboard's cash flow chart shows the money in and the money out of each of the last 12 months and the cash balance at each month's end, and forecasts the next three month ends from the open invoices and the unpaid bills, with the likely deals as a lighter band behind a switch.
 - The team also keeps the business's own details in one place — name, address, contact details, tax, payment terms, document number prefixes and the look of its documents — used on the quotes and invoices that go out.
@@ -20,7 +20,7 @@ Accountable is a business management system: a sales CRM that will grow into a f
 
 ## Out of scope
 
-Not part of this version: roles and permissions — everyone can do everything; signing up in the app itself, or with Google, magic links or a password reset — people are added in Supabase's dashboard; a layout for phones; AI features; email, calendar or phone integrations; currencies other than US dollars; using products on deals; emailing invoices, quotes or a page where the customer accepts one online; payment reminders, online payment, credit notes or refunds; creating an invoice from a quote; purchase orders, receipts, approving or part-paying a bill, a scan of the bill, recurring bills; accounting entries; stock levels, product categories, units of measure or variants; per-customer price lists or discounts; reports beyond the dashboard; tags or custom fields; changing the pipeline stages; importing or exporting data; more than one tax rate; bank feeds or reconciling with a bank statement; what-if scenarios, such as what happens if a big customer pays late; predicting bills that haven't arrived yet.
+Not part of this version: roles and permissions — everyone can do everything; signing up in the app itself, or with Google, magic links or a password reset — people are added in Supabase's dashboard; a layout for phones; AI features; email, calendar or phone integrations; currencies other than US dollars; using products on deals; emailing invoices, quotes or a page where the customer accepts one online; payment reminders, online payment, credit notes or refunds; purchase orders, receipts, approving or part-paying a bill, a scan of the bill, recurring bills; accounting entries; stock levels, product categories, units of measure or variants; per-customer price lists or discounts; reports beyond the dashboard; tags or custom fields; changing the pipeline stages; importing or exporting data; more than one tax rate; bank feeds or reconciling with a bank statement; what-if scenarios, such as what happens if a big customer pays late; predicting bills that haven't arrived yet.
 
 ## Shared code
 
@@ -37,7 +37,7 @@ One file per product area holds the detail behind this summary — the seven sec
 - [Products](specs/products.md): the price list of what the business sells, and the Product record.
 - [Pipeline](specs/pipeline.md): the deals as cards on a board, one column per stage.
 - [Activities](specs/activities.md): the Activity record, activities and follow-ups.
-- [Invoices](specs/invoices.md): the invoices for won deals, their payments and their PDFs, and the Invoice record.
+- [Invoices](specs/invoices.md): the invoices for won deals, made on the deal or from its accepted quote, their payments and their PDFs, and the Invoice record.
 - [Tables](specs/tables.md): the search boxes — the top bar's and each table's — sort, add, edit and delete (archive and restore for products, drafts only for invoices, no delete for quotes), and what deletion cascades to.
 - [Money](specs/money.md): the home for quotes, invoices and bills, with a tab for each.
 - [Quotes](specs/quotes.md): the offers sent to customers, tied to their deals, and their PDFs.
