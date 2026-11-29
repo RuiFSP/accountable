@@ -90,6 +90,7 @@ function detail(overrides: Partial<QuoteDetail> = {}): QuoteDetail {
     organization_name: "Northwind Traders",
     status: "draft",
     invoice_id: null,
+    deal_invoice_id: null,
     created_at: "2026-11-26",
     valid_until: "2026-12-26",
     tax_label: "Sales tax",
@@ -400,6 +401,37 @@ describe("the quote page", () => {
     renderQuote();
     await screen.findByRole("heading", { name: "QT-0001" });
     expect(buttonNames()).toEqual(["Create invoice", "Copy", "Download PDF"]);
+  });
+
+  it("offers nothing while the deal already has an invoice of its own", async () => {
+    // One invoice per won deal, whichever page made it: the API would refuse
+    // a second, so the button that would ask for one is not offered.
+    vi.mocked(api.quotes.get).mockResolvedValue(
+      detail({ status: "accepted", deal_stage: "Won", deal_invoice_id: 4 }),
+    );
+    renderQuote();
+    await screen.findByRole("heading", { name: "QT-0001" });
+
+    expect(screen.queryByRole("button", { name: "Create invoice" })).toBeNull();
+    expect(buttonNames()).toEqual(["Copy", "Download PDF"]);
+  });
+
+  it("opens its own invoice over the deal's when the quote has one", async () => {
+    vi.mocked(api.quotes.get).mockResolvedValue(
+      detail({
+        status: "accepted",
+        deal_stage: "Won",
+        invoice_id: 77,
+        deal_invoice_id: 4,
+      }),
+    );
+    renderQuote();
+    await screen.findByRole("heading", { name: "QT-0001" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Open invoice" }));
+
+    expect(await screen.findByText("Invoice page")).toBeTruthy();
+    expect(invoicesApi.create).not.toHaveBeenCalled();
   });
 
   it("creates the invoice from the quote's id alone and opens the reply", async () => {

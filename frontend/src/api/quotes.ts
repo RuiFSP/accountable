@@ -57,6 +57,8 @@ export interface QuoteDetail extends Quote {
   deal_stage: Stage;
   /** The quote's invoice while it has one, void ones included. */
   invoice_id: number | null;
+  /** The deal's own invoice while it has one that isn't void. */
+  deal_invoice_id: number | null;
   lines: QuoteLine[];
   company: CompanyBlock;
   contact_name: string | null;

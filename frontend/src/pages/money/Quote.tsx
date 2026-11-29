@@ -36,7 +36,9 @@ const ACTION_LABELS: Record<QuoteAction, string> = {
 /**
  * The invoice action, worked out in one place from what the reply carries:
  * open the invoice the quote already has, make one while the quote is
- * accepted and its deal is still Won, or offer nothing the API would refuse.
+ * accepted, its deal is still Won and that deal has no invoice yet, or offer
+ * nothing the API would refuse — one invoice per won deal, whichever page
+ * made it, so a deal-made invoice leaves the quote with nothing to offer.
  */
 function invoiceAction(
   quote: QuoteDetail,
@@ -44,7 +46,11 @@ function invoiceAction(
   if (quote.invoice_id !== null) {
     return { action: "openInvoice", label: "Open invoice" };
   }
-  if (quote.status === "accepted" && quote.deal_stage === "Won") {
+  if (
+    quote.status === "accepted" &&
+    quote.deal_stage === "Won" &&
+    quote.deal_invoice_id === null
+  ) {
     return { action: "createInvoice", label: "Create invoice" };
   }
   return null;

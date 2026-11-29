@@ -55,6 +55,7 @@ function savedReply(input: QuoteInput): QuoteDetail {
     organization_name: "Northwind Traders",
     status: "draft",
     invoice_id: null,
+    deal_invoice_id: null,
     created_at: "2026-11-26",
     valid_until: input.valid_until ?? "2026-12-26",
     tax_label: "Sales tax",

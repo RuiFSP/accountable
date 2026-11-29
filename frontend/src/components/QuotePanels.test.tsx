@@ -240,6 +240,7 @@ describe("the deal's quotes panel", () => {
       number: "QT-0003",
       deal_stage: "Proposal",
       invoice_id: null,
+      deal_invoice_id: null,
       lines: [],
       company: {
         name: settings.name,

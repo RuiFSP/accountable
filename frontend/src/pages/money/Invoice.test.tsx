@@ -146,6 +146,7 @@ function quoteWith(overrides: Partial<QuoteDetail> = {}): QuoteDetail {
     created_by: "alex@brightloop.example",
     updated_by: "alex@brightloop.example",
     invoice_id: 4,
+    deal_invoice_id: null,
     lines: [],
     company: {
       name: "Brightloop",

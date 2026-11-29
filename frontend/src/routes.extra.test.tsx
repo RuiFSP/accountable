@@ -234,6 +234,7 @@ describe("the quotes area", () => {
       ...quoteRow,
       deal_stage: "Proposal",
       invoice_id: null,
+      deal_invoice_id: null,
       company: {
         name: "Brightloop",
         address: null,

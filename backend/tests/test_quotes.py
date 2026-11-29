@@ -864,7 +864,61 @@ def test_a_quote_reply_carries_its_deal_stage_and_the_id_of_its_invoice(client):
     assert issued.status_code == 200, issued.text
     assert client.post(f"/api/invoices/{invoice_id}/void").status_code == 200
     assert client.get(f"/api/quotes/{quote['id']}").json()["invoice_id"] == invoice_id
-    # Nothing else about the quote moved when its invoice was made.
-    assert {key: value for key, value in after.items() if key != "invoice_id"} == {
-        key: value for key, value in before.items() if key != "invoice_id"
+    # The two invoice links — the quote's own and the deal's — are what
+    # moved; nothing else about the quote did.
+    links = ("invoice_id", "deal_invoice_id")
+    assert {key: value for key, value in after.items() if key not in links} == {
+        key: value for key, value in before.items() if key not in links
     }
+
+
+def test_a_quote_reply_carries_the_deals_invoice_while_the_deal_holds_one(client):
+    """The quote's page must not offer a second invoice over the deal's own:
+    one invoice per won deal, whichever page made it."""
+    org = _organization(client)
+    deal = _deal(client, org["id"], name="Billed deal")
+    product = _product(client, "Billed product", 10_000)
+    quote = _created(client, deal["id"], [_line(product, 1)])
+    assert client.post(f"/api/quotes/{quote['id']}/send").status_code == 200
+    assert client.post(f"/api/quotes/{quote['id']}/accept").status_code == 200
+
+    # Nothing has billed the deal yet.
+    empty = _listed(client, quote["id"])
+    assert empty["invoice_id"] is None
+    assert empty["deal_invoice_id"] is None
+
+    # Made on the deal: the quote's page has nothing left to offer.
+    on_deal = client.post("/api/invoices", json={"deal_id": deal["id"]})
+    assert on_deal.status_code == 201, on_deal.text
+    row = _listed(client, quote["id"])
+    assert row["deal_invoice_id"] == on_deal.json()["id"]
+    assert row["invoice_id"] is None
+    assert (
+        client.get(f"/api/quotes/{quote['id']}").json()["deal_invoice_id"]
+        == on_deal.json()["id"]
+    )
+
+    # Deleting that draft frees the deal again.
+    assert client.delete(f"/api/invoices/{on_deal.json()['id']}").status_code == 200
+    assert _listed(client, quote["id"])["deal_invoice_id"] is None
+
+    # Made from the quote instead: the one invoice is both the quote's and
+    # the deal's.
+    from_quote = client.post("/api/invoices", json={"quote_id": quote["id"]})
+    assert from_quote.status_code == 201, from_quote.text
+    row = _listed(client, quote["id"])
+    assert row["invoice_id"] == from_quote.json()["id"]
+    assert row["deal_invoice_id"] == from_quote.json()["id"]
+
+    # A void invoice is kept but no longer held: the deal could take another.
+    issued = client.post(
+        f"/api/invoices/{from_quote.json()['id']}/issue",
+        json={"issue_date": str(date.today())},
+    )
+    assert issued.status_code == 200, issued.text
+    assert (
+        client.post(f"/api/invoices/{from_quote.json()['id']}/void").status_code == 200
+    )
+    row = _listed(client, quote["id"])
+    assert row["invoice_id"] == from_quote.json()["id"]
+    assert row["deal_invoice_id"] is None
