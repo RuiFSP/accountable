@@ -15,6 +15,7 @@ import {
 import { SignedIn } from "./components/SignIn";
 import SearchBox from "./components/SearchBox";
 import UserMenu from "./components/UserMenu";
+import Accounting from "./pages/Accounting";
 import Contact from "./pages/Contact";
 import Contacts from "./pages/Contacts";
 import Dashboard from "./pages/Dashboard";
@@ -26,6 +27,10 @@ import Organizations from "./pages/Organizations";
 import Pipeline from "./pages/Pipeline";
 import Products from "./pages/Products";
 import Settings from "./pages/Settings";
+import AgedBalances from "./pages/accounting/AgedBalances";
+import BalanceSheet from "./pages/accounting/BalanceSheet";
+import Journal from "./pages/accounting/Journal";
+import ProfitAndLoss from "./pages/accounting/ProfitAndLoss";
 import BillsTab from "./pages/money/BillsTab";
 import DealInvoices from "./pages/money/DealInvoices";
 import InvoicePage from "./pages/money/Invoice";
@@ -42,6 +47,7 @@ export const SECTIONS = [
   { path: "/products", label: "Products" },
   { path: "/pipeline", label: "Pipeline" },
   { path: "/money", label: "Money" },
+  { path: "/accounting", label: "Accounting" },
 ];
 
 // The panels the quotes, invoices and bills changes add to the CRM's pages.
@@ -112,6 +118,20 @@ export function AppRoutes() {
               <Route
                 path="*"
                 element={<Navigate to="/money/quotes" replace />}
+              />
+            </Route>
+            <Route path="/accounting" element={<Accounting />}>
+              <Route
+                index
+                element={<Navigate to="profit-and-loss" replace />}
+              />
+              <Route path="profit-and-loss" element={<ProfitAndLoss />} />
+              <Route path="balance-sheet" element={<BalanceSheet />} />
+              <Route path="journal" element={<Journal />} />
+              <Route path="aged-balances" element={<AgedBalances />} />
+              <Route
+                path="*"
+                element={<Navigate to="/accounting/profit-and-loss" replace />}
               />
             </Route>
             <Route path="/settings" element={<Settings />} />

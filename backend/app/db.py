@@ -277,6 +277,34 @@ payments = Table(
 )
 
 
+# The books. One row for the event — its date, what happened, the record it
+# came from by kind and id, who posted it and, on a reversing entry, the entry
+# it cancels — and one row per account the entry moves, carrying either a
+# debit or a credit and never both. Entries are never updated or deleted: an
+# undo posts a mirror dated the same day as the entry it cancels.
+journal_entries = Table(
+    "journal_entries",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("entry_date", Date, nullable=False),
+    Column("event", String, nullable=False),
+    Column("record_kind", String, nullable=False),
+    Column("record_id", Integer, nullable=False),
+    Column("reverses_entry_id", Integer, ForeignKey("journal_entries.id")),
+    Column("created_by", String),
+)
+
+journal_lines = Table(
+    "journal_lines",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("entry_id", Integer, ForeignKey("journal_entries.id"), nullable=False),
+    Column("account", String, nullable=False),
+    Column("debit_cents", Integer),
+    Column("credit_cents", Integer),
+)
+
+
 def inserted_id(result: CursorResult) -> int:
     """The primary key of the single row an insert just wrote."""
     primary_key = result.inserted_primary_key
@@ -335,13 +363,16 @@ def _unversioned_revision(engine: Engine) -> str | None:
     carrying the settings table gets 0004, one with the number counters gets
     0005, one with the quotes tables gets 0006, one carrying the bills table
     gets 0007, and one with the invoice tables gets 0008 to 0012 by which
-    of the later columns landed. Stamping head would let a database skip a
+    of the later columns landed. One carrying the books gets 0013 whatever
+    else it carries. Stamping head would let a database skip a
     migration it still needs.
     """
     inspector = inspect(engine)
     tables = inspector.get_table_names()
     if not tables or "alembic_version" in tables or "organizations" not in tables:
         return None
+    if "journal_entries" in tables:
+        return "0013"
     if "invoices" in tables:
         if "quote_id" in _column_names(inspector, "invoices"):
             return "0012"

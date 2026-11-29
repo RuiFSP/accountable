@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from app import auth, db
 from app.routes import (
+    accounting,
     activities,
     bills,
     company_settings,
@@ -56,6 +57,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(quotes.router, dependencies=guard)
     app.include_router(invoices.router, dependencies=guard)
     app.include_router(bills.router, dependencies=guard)
+    app.include_router(accounting.router, dependencies=guard)
 
     if chosen.mode == "shared":
         # The shared copy is only built with its settings, so the URL is there.

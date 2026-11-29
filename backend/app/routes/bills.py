@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 
-from app import auth, db
+from app import auth, books, db
 from app.holds import Hold
 from app.records import read_or_404, require_exists, stamp_created, stamp_updated
 
@@ -154,6 +154,41 @@ def _base_stmt():
     )
 
 
+def _cancel(connection, bill_id: int, events, event: str, user: str) -> None:
+    """Reverse the entry that stands for these events, when the bill has one."""
+    posted = books.standing_entry(connection, "bill", bill_id, events)
+    if posted is not None:
+        books.reverse(connection, posted, event=event, user=user)
+
+
+def _repost(
+    connection,
+    bill_id: int,
+    events,
+    *,
+    entry_date: date,
+    lines: list[dict],
+    user: str,
+    post_event: str = "change_bill",
+) -> None:
+    """Cancel the entry that stands for these events and post its replacement.
+
+    The reversal goes first so id order agrees with time, and the replacement
+    keeps the event that stands for it — a moved cash entry still stands as a
+    pay — except that the caller names another.
+    """
+    _cancel(connection, bill_id, events, "change_bill", user)
+    books.post(
+        connection,
+        entry_date=entry_date,
+        event=post_event,
+        record_kind="bill",
+        record_id=bill_id,
+        lines=lines,
+        user=user,
+    )
+
+
 @router.get("")
 def list_bills(
     q: str | None = None,
@@ -205,7 +240,18 @@ def create_bill(payload: BillIn, user: str = Depends(auth.current_user)) -> dict
         result = connection.execute(
             db.bills.insert().values(**stamp_created(values, user))
         )
-        return _row(connection, db.inserted_id(result))
+        bill_id = db.inserted_id(result)
+        # The bill posts with the record, on the bill's own day.
+        books.post(
+            connection,
+            entry_date=values["bill_date"],
+            event="add_bill",
+            record_kind="bill",
+            record_id=bill_id,
+            lines=books.bill_lines(values["category"], values["total_cents"]),
+            user=user,
+        )
+        return _row(connection, bill_id)
 
 
 @router.put("/{bill_id}")
@@ -231,13 +277,39 @@ def update_bill(
         connection.execute(
             db.bills.update().where(db.bills.c.id == bill_id).values(**values)
         )
+        if "updated_by" in values:
+            # A save that changed something moves the books: the bill's own
+            # entry, and the cash entry too while the bill is paid.
+            _repost(
+                connection,
+                bill_id,
+                ("add_bill", "change_bill"),
+                entry_date=values["bill_date"],
+                lines=books.bill_lines(values["category"], values["total_cents"]),
+                user=user,
+            )
+            if existing["paid_date"] is not None:
+                _repost(
+                    connection,
+                    bill_id,
+                    ("pay_bill",),
+                    entry_date=existing["paid_date"],
+                    lines=books.paid_lines(values["total_cents"]),
+                    user=user,
+                    post_event="pay_bill",
+                )
         return _row(connection, bill_id)
 
 
 @router.delete("/{bill_id}")
-def delete_bill(bill_id: int) -> dict:
+def delete_bill(bill_id: int, user: str = Depends(auth.current_user)) -> dict:
     with db.get_engine().begin() as connection:
-        read_or_404(connection, db.bills, bill_id, "Bill")
+        existing = read_or_404(connection, db.bills, bill_id, "Bill")
+        # What stands for the bill goes, and its cash entry too while it is
+        # paid — both reversed, never deleted.
+        _cancel(connection, bill_id, ("add_bill", "change_bill"), "delete_bill", user)
+        if existing["paid_date"] is not None:
+            _cancel(connection, bill_id, ("pay_bill",), "delete_bill", user)
         connection.execute(db.bills.delete().where(db.bills.c.id == bill_id))
     # A bill holds no other records, so nothing goes with it.
     return {"counts": {}}
@@ -253,9 +325,33 @@ def mark_paid(
         existing = read_or_404(connection, db.bills, bill_id, "Bill")
         day = payload.day if payload and payload.day else date.today()
         values = stamp_updated(existing, {"paid_date": day}, user)
+        changed = "updated_by" in values
         connection.execute(
             db.bills.update().where(db.bills.c.id == bill_id).values(**values)
         )
+        if changed and existing["paid_date"] is None:
+            # Marked paid: Payable down, Cash up, on the day it was paid.
+            books.post(
+                connection,
+                entry_date=day,
+                event="pay_bill",
+                record_kind="bill",
+                record_id=bill_id,
+                lines=books.paid_lines(existing["total_cents"]),
+                user=user,
+            )
+        elif changed:
+            # Paid already and paid on another day: the cash entry moves,
+            # reversed on the old day and posted on the new one.
+            _repost(
+                connection,
+                bill_id,
+                ("pay_bill",),
+                entry_date=day,
+                lines=books.paid_lines(existing["total_cents"]),
+                user=user,
+                post_event="pay_bill",
+            )
         return _row(connection, bill_id)
 
 
@@ -264,7 +360,10 @@ def mark_unpaid(bill_id: int, user: str = Depends(auth.current_user)) -> dict:
     with db.get_engine().begin() as connection:
         existing = read_or_404(connection, db.bills, bill_id, "Bill")
         values = stamp_updated(existing, {"paid_date": None}, user)
+        changed = "updated_by" in values
         connection.execute(
             db.bills.update().where(db.bills.c.id == bill_id).values(**values)
         )
+        if changed and existing["paid_date"] is not None:
+            _cancel(connection, bill_id, ("pay_bill",), "unpay_bill", user)
         return _row(connection, bill_id)

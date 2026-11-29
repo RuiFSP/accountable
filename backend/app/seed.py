@@ -5,11 +5,12 @@ from __future__ import annotations
 import itertools
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy import func, inspect, select, text
 from sqlalchemy.engine import Connection, Engine
 
-from app import db, documents, images, invoice_state, tax
+from app import books, db, documents, images, invoice_state, tax
 from app import months as month_buckets
 from app.auth import TEAMMATES
 
@@ -1148,19 +1149,31 @@ def _payments(
         last_reached = reached
         if amount <= 0:
             continue
-        _insert(
+        paid_on = min(issue_date + timedelta(days=days), date.today())
+        created_by = _attribution(next(offset))["created_by"]
+        payment_id = _insert(
             conn,
             db.payments,
             {
                 "invoice_id": invoice_id,
-                "paid_on": min(issue_date + timedelta(days=days), date.today()),
+                "paid_on": paid_on,
                 "amount_cents": amount,
                 "method": PAYMENT_METHODS[(invoice_id + index) % len(PAYMENT_METHODS)],
                 "reference": f"REF-{invoice_id:04d}-{index + 1}"
                 if index == 0
                 else None,
-                "created_by": _attribution(next(offset))["created_by"],
+                "created_by": created_by,
             },
+        )
+        # Money that arrived posts with the payment it belongs to.
+        books.post(
+            conn,
+            entry_date=paid_on,
+            event="record_payment",
+            record_kind="payment",
+            record_id=payment_id,
+            lines=books.payment_lines(amount),
+            user=created_by,
         )
 
 
@@ -1219,7 +1232,7 @@ def _invoices(
     for name, _quote_created, story_lines, lag, issued, payment_plan in WON_STORY:
         deal = won[name]
         issue_date = min(deal["close_date"] + timedelta(days=lag), today)
-        values = {
+        values: dict[str, Any] = {
             "deal_id": deal["id"],
             "organization_id": deal["organization_id"],
             "status": invoice_state.ISSUED if issued else invoice_state.DRAFT,
@@ -1245,6 +1258,21 @@ def _invoices(
                 }
             )
         invoice_id = _insert(conn, db.invoices, values)
+        if issued:
+            # Issuing posts with the invoice; a draft posts nothing.
+            books.post(
+                conn,
+                entry_date=values["issue_date"],
+                event="issue_invoice",
+                record_kind="invoice",
+                record_id=invoice_id,
+                lines=books.issue_lines(
+                    values["subtotal_cents"],
+                    values["tax_cents"],
+                    values["total_cents"],
+                ),
+                user=values["created_by"],
+            )
         for line in _invoice_lines(story_lines, deal, product_ids):
             _insert(conn, db.invoice_lines, {"invoice_id": invoice_id, **line})
         if issued and payment_plan:
@@ -1636,7 +1664,18 @@ def seed(engine: Engine) -> None:
         }
         for row in _activities(contact_ids, deal_ids):
             insert_sample(db.activities, row)
-        conn.execute(db.company_settings.insert().values(**_settings_row()))
+        settings_row = _settings_row()
+        conn.execute(db.company_settings.insert().values(**settings_row))
+        # The opening pair's entry, posted with the row it comes from.
+        books.post(
+            conn,
+            entry_date=settings_row["opening_balance_date"],
+            event="opening_balance",
+            record_kind="settings",
+            record_id=settings_row["id"],
+            lines=books.opening_lines(settings_row["opening_balance_cents"]),
+            user=settings_row["updated_by"],
+        )
         product_ids = {
             row["name"]: insert_sample(db.products, row) for row in _products()
         }
@@ -1657,7 +1696,31 @@ def seed(engine: Engine) -> None:
             db.number_counters.insert().values(kind="quote", last_number=len(quotes))
         )
         for row in _bills(org_ids):
-            insert_sample(db.bills, row)
+            attributed: dict[str, Any] = {**row, **_attribution(next(offset))}
+            bill_id = _insert(conn, db.bills, attributed)
+            # Each bill posts as it lands, with its own date and attribution,
+            # and its paid entry beside it when it was paid with it.
+            books.post(
+                conn,
+                entry_date=attributed["bill_date"],
+                event="add_bill",
+                record_kind="bill",
+                record_id=bill_id,
+                lines=books.bill_lines(
+                    attributed["category"], attributed["total_cents"]
+                ),
+                user=attributed["created_by"],
+            )
+            if attributed["paid_date"] is not None:
+                books.post(
+                    conn,
+                    entry_date=attributed["paid_date"],
+                    event="pay_bill",
+                    record_kind="bill",
+                    record_id=bill_id,
+                    lines=books.paid_lines(attributed["total_cents"]),
+                    user=attributed["created_by"],
+                )
         _invoices(conn, product_ids, offset, quote_by_deal)
 
 
@@ -1680,7 +1743,18 @@ def ensure_settings(engine: Engine) -> None:
             select(db.company_settings.c.id).where(db.company_settings.c.id == 1)
         ).first()
         if found is None:
-            connection.execute(db.company_settings.insert().values(**_settings_row()))
+            row = _settings_row()
+            connection.execute(db.company_settings.insert().values(**row))
+            # The row arrives with its opening entry, the way the seed's does.
+            books.post(
+                connection,
+                entry_date=row["opening_balance_date"],
+                event="opening_balance",
+                record_kind="settings",
+                record_id=row["id"],
+                lines=books.opening_lines(row["opening_balance_cents"]),
+                user=row["updated_by"],
+            )
 
 
 def ensure_seeded(engine: Engine) -> None:

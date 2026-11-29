@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field, StrictInt
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 
-from app import auth, db, documents, invoice_pdf, invoice_state, tax
+from app import auth, books, db, documents, invoice_pdf, invoice_state, tax
 from app.holds import Hold
 from app.records import read_or_404, require_exists, stamp_created
 
@@ -278,6 +278,18 @@ def issue_invoice(
         )
         if changed.rowcount == 0:
             raise HTTPException(status_code=409, detail=ONLY_DRAFT_CHANGED)
+        # The entry lands with the issue, inside the same transaction.
+        books.post(
+            connection,
+            entry_date=payload.issue_date,
+            event="issue_invoice",
+            record_kind="invoice",
+            record_id=invoice_id,
+            lines=books.issue_lines(
+                totals.subtotal_cents, totals.tax_cents, totals.total_cents
+            ),
+            user=user,
+        )
         return _one(connection, invoice_id)
 
 
@@ -305,6 +317,12 @@ def void_invoice(invoice_id: int, user: str = Depends(auth.current_user)) -> dic
         )
         if changed.rowcount == 0:
             raise HTTPException(status_code=409, detail=ONLY_ISSUED_VOIDED)
+        # Voiding cancels the entry the issue posted, on the issue's own day.
+        posted = books.standing_entry(
+            connection, "invoice", invoice_id, ("issue_invoice",)
+        )
+        if posted is not None:
+            books.reverse(connection, posted, event="void_invoice", user=user)
         return _one(connection, invoice_id)
 
 
@@ -336,7 +354,7 @@ def record_payment(
         if invoice["status"] != invoice_state.ISSUED:
             raise HTTPException(status_code=409, detail=ONLY_ISSUED_TAKES_PAYMENTS)
         _checked_payment(connection, invoice, payload)
-        connection.execute(
+        result = connection.execute(
             db.payments.insert().values(
                 invoice_id=invoice_id,
                 paid_on=payload.paid_on,
@@ -345,6 +363,15 @@ def record_payment(
                 reference=_text(payload.reference),
                 created_by=user,
             )
+        )
+        books.post(
+            connection,
+            entry_date=payload.paid_on,
+            event="record_payment",
+            record_kind="payment",
+            record_id=db.inserted_id(result),
+            lines=books.payment_lines(payload.amount_cents),
+            user=user,
         )
         return _one(connection, invoice_id)
 
@@ -359,6 +386,12 @@ def delete_payment(
         payment = read_or_404(connection, db.payments, payment_id, "Payment")
         if payment["invoice_id"] != invoice_id:
             raise HTTPException(status_code=404, detail="Payment not found")
+        # The payment's own entry goes first, on the payment's own day.
+        posted = books.standing_entry(
+            connection, "payment", payment_id, ("record_payment",)
+        )
+        if posted is not None:
+            books.reverse(connection, posted, event="delete_payment", user=user)
         connection.execute(db.payments.delete().where(db.payments.c.id == payment_id))
         return _one(connection, invoice_id)
 

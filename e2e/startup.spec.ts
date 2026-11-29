@@ -10,6 +10,7 @@ const sections = [
   { path: "/products", label: "Products" },
   { path: "/pipeline", label: "Pipeline" },
   { path: "/money", label: "Money" },
+  { path: "/accounting", label: "Accounting" },
 ];
 
 test.beforeAll(() => {

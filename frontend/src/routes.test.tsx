@@ -131,6 +131,7 @@ describe("app shell", () => {
       "Products",
       "Pipeline",
       "Money",
+      "Accounting",
     ]) {
       expect(screen.getByRole("link", { name: label })).toBeTruthy();
     }

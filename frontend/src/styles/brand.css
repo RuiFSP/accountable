@@ -167,7 +167,7 @@ a {
 .topbar {
   display: flex;
   align-items: center;
-  gap: 26px;
+  gap: 22px;
   max-width: 1280px;
   width: 100%;
   margin: 0 auto;
@@ -200,7 +200,7 @@ a {
 }
 
 .topbar-nav a {
-  padding: 7px 15px;
+  padding: 7px 12px;
   border-radius: 999px;
   color: var(--color-ink);
   text-decoration: none;
@@ -223,11 +223,15 @@ a {
   gap: 10px;
 }
 
-/* Six sections, the search and the action still fit a 1024px laptop: the
+/* Eight sections, the search and the action still fit a 1024px laptop: the
    bar tightens before the search box is squeezed out. */
 @media (max-width: 1180px) {
   .topbar {
-    gap: 10px;
+    gap: 6px;
+  }
+
+  .topbar-brand {
+    font-size: 17px;
   }
 
   .topbar-nav {
@@ -235,11 +239,11 @@ a {
   }
 
   .topbar-nav a {
-    padding: 7px 6px;
+    padding: 7px 3px;
   }
 
   .topbar-actions {
-    gap: 8px;
+    gap: 6px;
   }
 
   .topbar-actions .btn-primary {

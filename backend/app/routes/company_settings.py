@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
 
-from app import auth, db, documents, images, tax
+from app import auth, books, db, documents, images, tax
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
@@ -179,7 +179,38 @@ def save_settings(
                 .where(db.company_settings.c.id == 1)
                 .values(**values)
             )
+            _post_opening(connection, existing, values, user)
         return _as_reply(documents.current_settings(connection))
+
+
+def _post_opening(connection, existing: dict, values: dict, user: str) -> None:
+    """The opening pair's entry: set, changed or cleared.
+
+    A pair left alone posts nothing, and so does a save that only moved some
+    other field; a changed pair reverses the entry that stands — on its own
+    day — and posts the new one on the new day, and a cleared pair only
+    reverses.
+    """
+    was = (existing["opening_balance_cents"], existing["opening_balance_date"])
+    now = (values["opening_balance_cents"], values["opening_balance_date"])
+    if was == now:
+        return
+    if was[0] is not None and was[1] is not None:
+        posted = books.standing_entry(
+            connection, "settings", existing["id"], ("opening_balance",)
+        )
+        if posted is not None:
+            books.reverse(connection, posted, event="opening_balance", user=user)
+    if now[0] is not None and now[1] is not None:
+        books.post(
+            connection,
+            entry_date=now[1],
+            event="opening_balance",
+            record_kind="settings",
+            record_id=existing["id"],
+            lines=books.opening_lines(now[0]),
+            user=user,
+        )
 
 
 @router.get("/logo")

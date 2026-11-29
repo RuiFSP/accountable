@@ -29,6 +29,8 @@ def _counts(engine) -> dict[str, int]:
                 db.quotes,
                 db.quote_lines,
                 db.bills,
+                db.journal_entries,
+                db.journal_lines,
             )
         }
 

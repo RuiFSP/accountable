@@ -74,7 +74,7 @@ test("the sample price list has ten active products and two archived", async ({
   await expect(row(page, "Legacy add-on")).toBeVisible();
   await expect(row(page, "Pilot license")).toBeVisible();
 
-  // Six sections must still leave the search and the action room on a small
+  // Eight sections must still leave the search and the action room on a small
   // laptop, and longer prices must not scroll the page sideways.
   await page.setViewportSize({ width: 1024, height: 900 });
   const search = await page
