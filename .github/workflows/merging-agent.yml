@@ -56,8 +56,8 @@ jobs:
       BRANCH: ${{ matrix.branch }}
       BASE: ${{ github.event.repository.default_branch }}
       GH_TOKEN: ${{ github.token }}
-      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-      CLAUDE_ARGS: --permission-mode acceptEdits --allowedTools Bash,Read,Edit,MultiEdit,Write,Glob,Grep,TodoWrite,Task,Skill --mcp-config .mcp.json
+      OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+      FACTORY_MODEL: opencode-go/mimo-v2.6-flash
       PROTECTED: backend/tests/test_books_checks.py
     steps:
       - uses: actions/checkout@v7
@@ -78,7 +78,7 @@ jobs:
       - uses: actions/setup-node@v7
         if: steps.behind.outputs.behind == 'true'
         with:
-          node-version: 26
+          node-version: 24
           cache: npm
 
       - uses: astral-sh/setup-uv@v10.3.3
@@ -107,11 +107,10 @@ jobs:
           tar -xzf gitleaks.tar.gz gitleaks
           echo "$RUNNER_TEMP/gitleaks" >> "$GITHUB_PATH"
 
-      - name: Install Claude Code, the npm packages and the Python environment
+      - name: Install OpenCode, the npm packages and the Python environment
         if: steps.behind.outputs.behind == 'true'
         run: |
-          curl -fsSL https://claude.ai/install.sh | bash
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          npm install -g @opencode/cli@2.4.2
           npm ci
           uv sync --frozen
           git config user.name "Accountable factory"

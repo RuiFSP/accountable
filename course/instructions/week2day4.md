@@ -4,7 +4,7 @@ Today a software factory builds the accounting side of Accountable. The books co
 
 This is Ed's day 4, adapted for this repo: the factory runs OpenCode instead of Claude Code, your remotes are `origin` (your repo) and `upstream` (Ed's), and the stage prompts are the same prompts as the earlier days, unchanged. The six issues' intents are below; one constraint in the books' intent is ours, marked where it appears.
 
-The runs take many hours of agent time and burn your OpenCode Go allowance — the 5-hour window is 20% of the monthly allowance, so a factory issue that stops at a limit is restarted later from the stage that stopped, not worked around.
+The runs take many hours of agent time, on `opencode-go/mimo-v2.6-flash` — free within OpenCode Go, so they draw no paid allowance. The key must be active though: while the subscription runs you can start a factory issue at any hour, and one that stops (a crash, a limit on another model) is restarted from the stage that stopped, not worked around.
 
 ## Ed's checkpoints, if you want to compare
 
@@ -45,7 +45,7 @@ Four edits, no product code.
 - `CLAUDE_ARGS` goes away: permissions come from `opencode.jsonc` plus `--auto`, which approves what isn't explicitly denied (`.env` stays denied).
 - `--append-system-prompt` — run subagents in the foreground and wait for each; this machine is slower than a developer's; when a task asks for the checks, run `npm run check:quick`, never `npm run check` — is prepended to the prompt text inside the script instead.
 - The stream-json summary parsing becomes a defensive parse of `--format json`; whatever it can't parse, it logs the tail. The transcript still lands in `factory-logs/` for the run's artifact.
-- The model comes from one `FACTORY_MODEL` env var, passed as `--model`.
+- The model comes from one `FACTORY_MODEL` env var, passed as `--model`. Pin it: `opencode-go/mimo-v2.6-flash`, the model we use locally — never leave it unset, because the default resolves to a different free model (seaglass-alpha-free) whose own daily cap runs out mid-run.
 
 **The three workflows**:
 
@@ -72,13 +72,13 @@ Four edits, no product code.
    ```
 
 2. Open the Actions tab. If GitHub asks, enable workflows, as on Week 1 Day 4.
-3. The model key, straight into a repository secret — never printed, never written into the repo, because gitleaks scans it:
+3. The model key, straight into a repository secret — never printed, never written into the repo, because gitleaks scans it. The key lives in `.env` as `OPENCODE_API_KEY` (opencode itself doesn't read `.env`; it authenticates from your auth store locally — `.env` is only where the key is kept for this step):
 
    ```
-   opencode auth export opencode-go | jq -r '.[0].value.key' | gh secret set OPENCODE_API_KEY
+   node -e 'const {parseEnv}=require("node:util");const fs=require("fs");process.stdout.write(parseEnv(fs.readFileSync(".env","utf8")).OPENCODE_API_KEY||"")' | gh secret set OPENCODE_API_KEY
    ```
 
-   (Or copy the key from the OpenCode console and let `gh secret set OPENCODE_API_KEY` prompt you for it.)
+   Check it took: `gh secret list` should show `OPENCODE_API_KEY`.
 4. In Settings, open Actions, then General, and under Workflow permissions tick "Allow GitHub Actions to create and approve pull requests", then Save. The factory opens its pull requests as GitHub Actions.
 5. Open the Issues tab, turn Issues on in Settings if it's off, and add a label called `factory` (`gh label create factory`).
 

@@ -3,9 +3,10 @@
 # fresh session, and the fixes. Then the pull request waits for a person to review and merge it.
 # The stages use the same prompts as the course's instructions, in .github/factory/.
 #
-# Setup, once for each repo: add the secret CLAUDE_CODE_OAUTH_TOKEN, made with
-# `claude setup-token`, and in Settings, Actions, General, tick "Allow GitHub Actions to create
-# and approve pull requests". The runs use the Claude subscription of whoever made the token.
+# Setup, once for each repo: add the repository secret OPENCODE_API_KEY (the OpenCode key, piped
+# from .env — see course/instructions/week2day4.md), and in Settings, Actions, General, tick
+# "Allow GitHub Actions to create and approve pull requests". The runs use the OpenCode Go
+# subscription the key belongs to, on the model FACTORY_MODEL names.
 #
 # If a run stops partway, start it again from the stage that stopped, in the Actions tab:
 # Factory, Run workflow, with the issue's number and the stage.
@@ -58,8 +59,10 @@ jobs:
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       BASE: ${{ github.event.repository.default_branch }}
       GH_TOKEN: ${{ github.token }}
-      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-      CLAUDE_ARGS: --permission-mode acceptEdits --allowedTools Bash,Read,Edit,MultiEdit,Write,Glob,Grep,TodoWrite,Task,Skill,mcp__playwright --mcp-config .mcp.json
+      OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+      # The model every stage runs on. Never left unset: the default resolves to a
+      # different free model (seaglass-alpha-free) whose own daily cap runs out mid-run.
+      FACTORY_MODEL: opencode-go/mimo-v2.6-flash
       # The books' checks, which no change may edit.
       PROTECTED: backend/tests/test_books_checks.py
     steps:
@@ -70,7 +73,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 26
+          node-version: 24
           cache: npm
 
       - uses: astral-sh/setup-uv@v10.3.3
@@ -96,12 +99,31 @@ jobs:
           tar -xzf gitleaks.tar.gz gitleaks
           echo "$RUNNER_TEMP/gitleaks" >> "$GITHUB_PATH"
 
-      - name: Install Claude Code, the npm packages and the Python environment
+      - name: Install OpenCode, the npm packages and the Python environment
         run: |
-          curl -fsSL https://claude.ai/install.sh | bash
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          npm install -g @opencode/cli@2.4.2 @playwright/mcp@0.0.83
           npm ci
           uv sync --frozen
+
+      # The ui-check stage browses through the Playwright MCP server. It goes in the runner's
+      # own OpenCode config, never the repo's, so the project's opencode.jsonc and the local
+      # setup don't move. Chrome comes from the runner image, as the project's CI does.
+      - name: Configure the Playwright MCP server
+        run: |
+          mkdir -p "$HOME/.config/opencode"
+          cat > "$HOME/.config/opencode/opencode.json" <<'EOF'
+          {
+            "mcp": {
+              "timeout": { "startup": 60000 },
+              "servers": {
+                "playwright": {
+                  "type": "local",
+                  "command": ["playwright-mcp", "--browser", "chrome", "--headless", "--isolated"]
+                }
+              }
+            }
+          }
+          EOF
 
       - name: Name the branch after the issue
         run: |
@@ -129,8 +151,35 @@ jobs:
         run: node "$FACTORY/factory.mjs" stage build-plan
       - name: Build
         run: node "$FACTORY/factory.mjs" stage build
+
+      # The ui-check subagent can't start anything itself: it expects the app already running
+      # at localhost:5173. `npm run dev` seeds the fresh runner's database on first start, so
+      # ui-check gets the sample data. The app is only up for the Test stage.
+      - name: Start the app for ui-check
+        run: |
+          nohup npm run dev > "$RUNNER_TEMP/dev.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/dev.pid"
+          for i in $(seq 1 60); do
+            if curl -sf http://localhost:5173/ > /dev/null 2>&1 && curl -sf http://127.0.0.1:8000/api/local/teammates > /dev/null 2>&1; then
+              echo "The app is up."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::The app did not come up within 120 seconds"
+          cat "$RUNNER_TEMP/dev.log"
+          exit 1
+
       - name: Test
         run: node "$FACTORY/factory.mjs" stage test
+
+      - name: Stop the app
+        if: always()
+        run: |
+          kill "$(cat "$RUNNER_TEMP/dev.pid" 2>/dev/null)" 2>/dev/null || true
+          pkill -f "uvicorn app.main:app" 2>/dev/null || true
+          pkill -f "vite" 2>/dev/null || true
+
       - name: Open a draft pull request
         run: node "$FACTORY/factory.mjs" pull-request
       - name: Review, by a second agent in a fresh session

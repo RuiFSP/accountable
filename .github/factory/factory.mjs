@@ -1,13 +1,14 @@
 // The factory's steps, run by .github/workflows/factory.yml, merging-agent.yml and review.yml.
 //
 //   node .github/factory/factory.mjs start            names the branch and starts the checklist
-//   node .github/factory/factory.mjs stage <name>     runs one stage with Claude Code and commits it
+//   node .github/factory/factory.mjs stage <name>     runs one stage with OpenCode and commits it
 //   node .github/factory/factory.mjs pull-request     pushes the branch and opens a draft pull request
 //   node .github/factory/factory.mjs merge            the merging agent: merges main into this branch
 //   node .github/factory/factory.mjs failed           marks the checklist where the run stopped
 //
-// Claude Code signs in with CLAUDE_CODE_OAUTH_TOKEN, so the runs use the subscription of whoever
-// made the token. GitHub calls use the workflow's own token (GH_TOKEN).
+// OpenCode signs in with OPENCODE_API_KEY from the environment (the repo secret), so the runs use
+// the subscription the key belongs to. FACTORY_MODEL picks the model. GitHub calls use the
+// workflow's own token (GH_TOKEN).
 
 import {
   appendFileSync,
@@ -229,7 +230,10 @@ function push() {
   run("git", ["push", "-q", url, `HEAD:refs/heads/${branch()}`]);
 }
 
-function claude(stageName) {
+// One stage, run headlessly: opencode run --session creates the session or continues it, so a
+// stage that shares a session with an earlier one picks up where that stage left off. The output
+// is JSONL (step_start / text / step_finish events), logged as-is for the run's artifact.
+function opencode(stageName) {
   const stage = STAGES[stageName];
   const state = loadState();
   state.sessions ??= {};
@@ -237,54 +241,76 @@ function claude(stageName) {
     .replaceAll("{{BRANCH}}", branch() ?? "")
     .replaceAll("{{INTENT}}", env.ISSUE_BODY ?? "")
     .replaceAll("{{BASE}}", base);
-  let session;
+  const guide =
+    "Run any subagents in the foreground and wait for each to finish before you end your turn. " +
+    "You are on one of GitHub's computers, which is much slower than a developer's. When your task asks you to run " +
+    "the checks, run npm run check:quick, never npm run check, as the project's CI does (the lead runs the " +
+    "end-to-end and speed tests on their own computer). Run no checks your task doesn't ask for.";
   if (stage.fresh || !state.sessions[stage.session]) {
-    state.sessions[stage.session] = randomUUID();
-    session = ["--session-id", state.sessions[stage.session]];
-  } else {
-    session = ["--resume", state.sessions[stage.session]];
+    state.sessions[stage.session] = `ses_${randomUUID().replaceAll("-", "")}`;
   }
   saveState(state);
   const args = [
-    "-p",
-    prompt,
-    ...session,
-    ...(env.CLAUDE_ARGS ?? "").split(" ").filter(Boolean),
-    "--append-system-prompt",
-    "Run any subagents in the foreground and wait for each to finish before you end your turn. " +
-      "You are on one of GitHub's computers, which is much slower than a developer's. When your task asks you to run " +
-      "the checks, run npm run check:quick, never npm run check, as the project's CI does (the lead runs the " +
-      "end-to-end and speed tests on their own computer). Run no checks your task doesn't ask for.",
-    "--output-format",
-    "stream-json",
-    "--verbose",
+    "run",
+    "--standalone",
+    "--auto",
+    "--archived",
+    "--session",
+    state.sessions[stage.session],
+    "--format",
+    "json",
+    ...(env.FACTORY_MODEL ? ["--model", env.FACTORY_MODEL] : []),
+    `${guide}\n\n${prompt}`,
   ];
   const log = join(logs, `${stageName}.jsonl`);
   console.log(
-    `Claude Code: ${stageName}, session ${state.sessions[stage.session]}`,
+    `OpenCode: ${stageName}, session ${state.sessions[stage.session]}`,
   );
-  const result = spawnSync("claude", args, {
+  const result = spawnSync("opencode", args, {
     encoding: "utf8",
     maxBuffer: 1 << 30,
     stdio: ["ignore", "pipe", "inherit"],
   });
-  writeFileSync(log, result.stdout ?? "");
-  const last = (result.stdout ?? "").trim().split("\n").filter(Boolean).pop();
-  try {
-    const summary = JSON.parse(last);
-    console.log(
-      `Done in ${Math.round((summary.duration_ms ?? 0) / 60000)} min, ${summary.num_turns} turns.`,
-    );
-    console.log(summary.result ?? "");
-  } catch {
-    console.log("No summary in the output.");
-  }
+  const output = result.stdout ?? "";
+  writeFileSync(log, output);
+  summarize(output);
   if (result.status !== 0) {
+    const tail = output.trim().split("\n").slice(-3).join("\n");
+    if (tail) console.log(`Last output:\n${tail}`);
     console.error(
-      `::error::Claude Code stopped with exit code ${result.status} in ${stageName}.`,
+      `::error::OpenCode stopped with exit code ${result.status} in ${stageName}.`,
     );
     process.exit(result.status ?? 1);
   }
+}
+
+// What the stage did, read from the JSONL: how long it ran, how many steps, and the last thing
+// the agent said. Anything unparseable is left to the log itself.
+function summarize(output) {
+  const events = output
+    .trim()
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => {
+      try {
+        return JSON.parse(line);
+      } catch {
+        return null;
+      }
+    })
+    .filter(Boolean);
+  const steps = events.filter((event) => event.type === "step_finish");
+  const texts = events.filter((event) => event.type === "text");
+  const first = events[0]?.timestamp;
+  const last = events.at(-1)?.timestamp;
+  const minutes =
+    typeof first === "number" && typeof last === "number"
+      ? Math.round((last - first) / 60000)
+      : 0;
+  console.log(`Done in ${minutes} min, ${steps.length} steps.`);
+  const final = texts.at(-1)?.part?.text;
+  if (final) console.log(final);
+  else console.log("No text in the output.");
 }
 
 const [command, arg] = process.argv.slice(2);
@@ -311,7 +337,7 @@ if (command === "start") {
   const stage = STAGES[arg];
   if (!stage) throw new Error(`No stage called ${arg}`);
   if (ORDER.includes(arg) && skipped(arg)) process.exit(0);
-  claude(arg);
+  opencode(arg);
   guardProtected();
   const message =
     typeof stage.commit === "function" ? stage.commit() : stage.commit;
@@ -371,7 +397,7 @@ if (command === "start") {
   ]);
   checklist(CHECKLIST.length);
 } else if (command === "merge") {
-  claude("merge");
+  opencode("merge");
   if (existsSync(".git/MERGE_HEAD")) {
     git("add", "-A");
     git("commit", "-q", "--no-edit");
@@ -398,7 +424,7 @@ if (command === "start") {
     `The merging agent merged ${base} into this branch, and npm run check:quick passes.`,
   ]);
 } else if (command === "review-pr") {
-  claude("review-pr");
+  opencode("review-pr");
   const report = existsSync("review-report.md")
     ? readFileSync("review-report.md", "utf8")
     : "The reviewer wrote no report.";
