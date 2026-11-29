@@ -215,6 +215,13 @@ async function onExecution(
   options: { command: string; timeoutMs: number },
   event: ExecutionEvent,
 ): Promise<void> {
+  // In CI (GitHub sets CI=true) the factory's own stages run the checks, so a
+  // turn-end run would double them, and a failure would inject a synthetic
+  // message into the factory agent's session. The .env protection stays on.
+  if (process.env.CI) {
+    log(ctx.location.directory, "skip session=+: CI environment");
+    return;
+  }
   const directory = ctx.location.directory;
   const sessionID = event.data.sessionID;
   const info = await ctx.session.get({ sessionID });

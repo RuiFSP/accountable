@@ -1,0 +1,204 @@
+# The software factory. Label an issue "factory" and an agent takes it through the stages on its
+# own branch: Plan, Design, Build and Test, a draft pull request, a review by a second agent in a
+# fresh session, and the fixes. Then the pull request waits for a person to review and merge it.
+# The stages use the same prompts as the course's instructions, in .github/factory/.
+#
+# Setup, once for each repo: add the repository secret OPENCODE_API_KEY (the OpenCode key, piped
+# from .env — see course/instructions/week2day4.md), and in Settings, Actions, General, tick
+# "Allow GitHub Actions to create and approve pull requests". The runs use the OpenCode Go
+# subscription the key belongs to, on the model FACTORY_MODEL names.
+#
+# If a run stops partway, start it again from the stage that stopped, in the Actions tab:
+# Factory, Run workflow, with the issue's number and the stage.
+
+name: Factory
+
+on:
+  issues:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: The issue's number
+        required: true
+      from:
+        description: The stage to start from (its branch must exist for any stage after plan)
+        type: choice
+        default: plan
+        options:
+          - plan
+          - design
+          - build-plan
+          - build
+          - test
+          - pull-request
+          - review
+          - review-fix
+          - finish
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  statuses: write
+
+jobs:
+  build:
+    # Only the repo's owner can start the factory, so nobody else's label or issue text can.
+    if: >-
+      (github.event_name == 'issues' && github.event.label.name == 'factory' && github.event.sender.login == github.repository_owner)
+      || (github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner)
+    name: "Factory: ${{ github.event.issue.title || format('issue {0} from {1}', inputs.issue, inputs.from) }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    concurrency:
+      group: factory-issue-${{ github.event.issue.number || inputs.issue }}
+    env:
+      ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue }}
+      FROM: ${{ inputs.from || 'plan' }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      BASE: ${{ github.event.repository.default_branch }}
+      GH_TOKEN: ${{ github.token }}
+      OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+      # The model every stage runs on. Never left unset: the default resolves to a
+      # different free model (seaglass-alpha-free) whose own daily cap runs out mid-run.
+      FACTORY_MODEL: opencode-go/mimo-v2.6-flash
+      # The books' checks, which no change may edit.
+      PROTECTED: backend/tests/test_books_checks.py
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: astral-sh/setup-uv@v10.3.3
+
+      # The factory's own scripts and prompts always come from the default branch, never from the
+      # branch being worked on, so a change can't rewrite the factory's rules for itself.
+      - name: Use the factory's scripts from the default branch
+        run: |
+          git archive "origin/$BASE" .github/factory | tar -x -C "$RUNNER_TEMP"
+          echo "FACTORY=$RUNNER_TEMP/.github/factory" >> "$GITHUB_ENV"
+
+      # npm run check:quick looks for secrets with gitleaks, as the project's CI does.
+      - name: Install gitleaks
+        env:
+          VERSION: 8.30.1
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          mkdir -p "$RUNNER_TEMP/gitleaks"
+          cd "$RUNNER_TEMP/gitleaks"
+          curl -fsSL -o gitleaks.tar.gz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "${SHA256}  gitleaks.tar.gz" | sha256sum --check --strict
+          tar -xzf gitleaks.tar.gz gitleaks
+          echo "$RUNNER_TEMP/gitleaks" >> "$GITHUB_PATH"
+
+      - name: Install OpenCode, the npm packages and the Python environment
+        run: |
+          npm install -g @opencode/cli@2.4.2 @playwright/mcp@0.0.83
+          npm ci
+          uv sync --frozen
+
+      # The ui-check stage browses through the Playwright MCP server. It goes in the runner's
+      # own OpenCode config, never the repo's, so the project's opencode.jsonc and the local
+      # setup don't move. Chrome comes from the runner image, as the project's CI does.
+      - name: Configure the Playwright MCP server
+        run: |
+          mkdir -p "$HOME/.config/opencode"
+          cat > "$HOME/.config/opencode/opencode.json" <<'EOF'
+          {
+            "mcp": {
+              "timeout": { "startup": 60000 },
+              "servers": {
+                "playwright": {
+                  "type": "local",
+                  "command": ["playwright-mcp", "--browser", "chrome", "--headless", "--isolated"]
+                }
+              }
+            }
+          }
+          EOF
+
+      - name: Name the branch after the issue
+        run: |
+          ISSUE_TITLE=$(gh issue view "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --json title --jq .title)
+          export ISSUE_TITLE
+          echo "ISSUE_TITLE=$ISSUE_TITLE" >> "$GITHUB_ENV"
+          {
+            echo "ISSUE_BODY<<FACTORY_ISSUE_BODY"
+            gh issue view "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --json body --jq .body
+            echo "FACTORY_ISSUE_BODY"
+          } >> "$GITHUB_ENV"
+          BRANCH=$(printf '%s' "$ISSUE_TITLE" | sed -E 's/^[Ii]ntent: *//' | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')
+          export BRANCH
+          echo "BRANCH=$BRANCH" >> "$GITHUB_ENV"
+          if [ "$FROM" = plan ]; then git switch -c "$BRANCH"; else git switch "$BRANCH"; fi
+          git config user.name "Accountable factory"
+          git config user.email "factory@users.noreply.github.com"
+          node "$FACTORY/factory.mjs" start
+
+      - name: Plan
+        run: node "$FACTORY/factory.mjs" stage plan
+      - name: Design
+        run: node "$FACTORY/factory.mjs" stage design
+      - name: "Build: plan.md"
+        run: node "$FACTORY/factory.mjs" stage build-plan
+      - name: Build
+        run: node "$FACTORY/factory.mjs" stage build
+
+      # The ui-check subagent can't start anything itself: it expects the app already running
+      # at localhost:5173. `npm run dev` seeds the fresh runner's database on first start, so
+      # ui-check gets the sample data. The app is only up for the Test stage.
+      - name: Start the app for ui-check
+        run: |
+          nohup npm run dev > "$RUNNER_TEMP/dev.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/dev.pid"
+          for i in $(seq 1 60); do
+            if curl -sf http://localhost:5173/ > /dev/null 2>&1 && curl -sf http://127.0.0.1:8000/api/local/teammates > /dev/null 2>&1; then
+              echo "The app is up."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::The app did not come up within 120 seconds"
+          cat "$RUNNER_TEMP/dev.log"
+          exit 1
+
+      - name: Test
+        run: node "$FACTORY/factory.mjs" stage test
+
+      - name: Stop the app
+        if: always()
+        run: |
+          kill "$(cat "$RUNNER_TEMP/dev.pid" 2>/dev/null)" 2>/dev/null || true
+          pkill -f "uvicorn app.main:app" 2>/dev/null || true
+          pkill -f "vite" 2>/dev/null || true
+
+      - name: Open a draft pull request
+        run: node "$FACTORY/factory.mjs" pull-request
+      - name: Review, by a second agent in a fresh session
+        run: |
+          node "$FACTORY/factory.mjs" stage review
+          node "$FACTORY/factory.mjs" post-review
+      - name: Review fixes
+        run: node "$FACTORY/factory.mjs" stage review-fix
+      - name: Ready for a person to review and merge
+        run: node "$FACTORY/factory.mjs" finish
+
+      - name: Mark where it stopped
+        if: failure()
+        run: node "$FACTORY/factory.mjs" failed
+
+      - name: Keep the agents' transcripts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: factory-logs-${{ github.event.issue.number || inputs.issue }}
+          path: ${{ runner.temp }}/factory-logs
+          if-no-files-found: ignore
