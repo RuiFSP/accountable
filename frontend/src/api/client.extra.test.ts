@@ -561,3 +561,202 @@ describe("api client search", () => {
     ]);
   });
 });
+
+describe("api client accounting", () => {
+  const from = "2026-11-01";
+  const to = "2026-11-30";
+  const figures = {
+    from,
+    to,
+    months: [],
+    totals: {
+      revenue_cents: 0,
+      expenses: {
+        Software: 0,
+        Contractors: 0,
+        Travel: 0,
+        Office: 0,
+        Marketing: 0,
+        Other: 0,
+      },
+      expenses_cents: 0,
+      profit_cents: 0,
+      margin_thousandths: null,
+    },
+  };
+
+  /** One account's page on the entries route, with the page size the figure
+   * reads and the offset of the page after it. */
+  function entriesPath(account: string, offset = 0): string {
+    const suffix = offset > 0 ? `&offset=${offset}` : "";
+    return `/api/accounting/entries?account=${account}&from=${from}&to=${to}&limit=200${suffix}`;
+  }
+
+  const line = (
+    account: string,
+    debit: number | null,
+    credit: number | null,
+  ) => ({ account, debit_cents: debit, credit_cents: credit });
+
+  /** One whole entry the way the entries route answers with it: a figure's
+   * list reads the line this one puts on its account. */
+  function wholeEntry(
+    entryId: number,
+    entryDate: string,
+    event: string,
+    lines: unknown[],
+    recordKind = "invoice",
+  ) {
+    return {
+      entry_id: entryId,
+      entry_date: entryDate,
+      event,
+      record_kind: recordKind,
+      record_id: entryId,
+      reverses_entry_id: null,
+      created_by: "ana@example.com",
+      debit_total_cents: 0,
+      credit_total_cents: 0,
+      description: "Sample",
+      document_number: null,
+      record_label: "Invoice",
+      record_path: "/money/invoices/1",
+      lines,
+    };
+  }
+
+  const page = (entries: unknown[], has_more = false) => ({
+    entries,
+    has_more,
+  });
+
+  it("puts the range on the profit and loss path", async () => {
+    const fetchMock = stubFetch(figures);
+
+    await api.accounting.profitAndLoss(from, to);
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/accounting/profit-and-loss?from=${from}&to=${to}`,
+      { headers: { Accept: "application/json" } },
+    );
+  });
+
+  it("asks the profit and loss route for its own default with no range", async () => {
+    const fetchMock = stubFetch(figures);
+
+    await api.accounting.profitAndLoss();
+
+    expect(fetchMock).toHaveBeenCalledWith("/api/accounting/profit-and-loss", {
+      headers: { Accept: "application/json" },
+    });
+  });
+
+  it("puts the account, the range and a full page on the entries path", async () => {
+    const fetchMock = stubFetch(page([]));
+
+    await api.accounting.entries("expense_software", from, to);
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/accounting/entries?account=expense_software&from=${from}&to=${to}&limit=200`,
+      { headers: { Accept: "application/json" } },
+    );
+  });
+
+  it("calls the entries route once per account and returns the rows date then entry", async () => {
+    const replies: Record<string, unknown> = {
+      [entriesPath("revenue")]: page([
+        wholeEntry(7, "2026-11-12", "issue_invoice", [
+          line("receivable", 105_000, null),
+          line("revenue", null, 100_000),
+          line("tax_payable", null, 5_000),
+        ]),
+        wholeEntry(3, "2026-11-05", "issue_invoice", [
+          line("receivable", 52_500, null),
+          line("revenue", null, 50_000),
+          line("tax_payable", null, 2_500),
+        ]),
+      ]),
+      [entriesPath("expense_software")]: page([
+        wholeEntry(
+          4,
+          "2026-11-05",
+          "add_bill",
+          [
+            line("expense_software", 40_000, null),
+            line("payable", null, 40_000),
+          ],
+          "bill",
+        ),
+      ]),
+    };
+    const fetchMock = vi.fn((url: string) =>
+      Promise.resolve({ ok: true, json: async () => replies[url] }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const rows = await api.accounting.entriesFor(
+      ["revenue", "expense_software"],
+      from,
+      to,
+    );
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(
+      rows.map((row) => [
+        row.entry_date,
+        row.entry_id,
+        row.account,
+        row.debit_cents,
+        row.credit_cents,
+      ]),
+    ).toEqual([
+      ["2026-11-05", 3, "revenue", null, 50_000],
+      ["2026-11-05", 4, "expense_software", 40_000, null],
+      ["2026-11-12", 7, "revenue", null, 100_000],
+    ]);
+  });
+
+  it("reads the pages after the first when a period holds more than one", async () => {
+    const replies: Record<string, unknown> = {
+      [entriesPath("revenue")]: page(
+        [
+          wholeEntry(1, "2026-11-02", "issue_invoice", [
+            line("revenue", null, 10_000),
+          ]),
+        ],
+        true,
+      ),
+      [entriesPath("revenue", 1)]: page([
+        wholeEntry(2, "2026-11-09", "issue_invoice", [
+          line("revenue", null, 20_000),
+        ]),
+      ]),
+    };
+    const fetchMock = vi.fn((url: string) =>
+      Promise.resolve({ ok: true, json: async () => replies[url] }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const rows = await api.accounting.entries("revenue", from, to);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(rows.map((row) => row.entry_id)).toEqual([1, 2]);
+    expect(rows.map((row) => row.credit_cents)).toEqual([10_000, 20_000]);
+  });
+
+  it("fails the whole list when one account's route refuses", async () => {
+    const fetchMock = vi.fn((url: string) =>
+      url.includes("expense_software")
+        ? Promise.resolve({ ok: false, status: 500, json: async () => ({}) })
+        : Promise.resolve({
+            ok: true,
+            json: async () => page([]),
+          }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      api.accounting.entriesFor(["revenue", "expense_software"], from, to),
+    ).rejects.toThrow("/api/accounting/entries?account=expense_software");
+  });
+});

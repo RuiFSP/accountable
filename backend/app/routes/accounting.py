@@ -1,7 +1,8 @@
-"""The books' figures for the Journal, the ledgers and the panels: any
-account's balance on a given date, its totals month by month, and the entries
-themselves — whole, newest first, with the record behind each one read from
-the record when the request comes in.
+"""The books' figures for the Journal, the ledgers, the panels and the
+reports: any account's balance on a given date, its totals month by month,
+the entries behind any figure — whole, newest first, with the record behind
+each one read from the record when the request comes in — and the profit and
+loss figures for a range.
 
 The routes only read — nothing posts, changes or deletes an entry by hand —
 and every entry they return carries the record's kind and id, so a figure can
@@ -104,3 +105,15 @@ def account_entries(
             order=order,
         )
     return {"entries": entries, "has_more": has_more}
+
+
+@router.get("/profit-and-loss")
+def account_profit_and_loss(
+    from_: date | None = Query(default=None, alias="from"),
+    to: date | None = None,
+) -> dict:
+    """The revenue, expenses by category, profit and margin for each month in
+    the range and for the range as a whole, defaulting to the last twelve."""
+    start, end = _range(from_, to)
+    with db.get_engine().connect() as connection:
+        return books.profit_and_loss(connection, start, end)

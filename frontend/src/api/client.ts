@@ -1,6 +1,7 @@
 /** Typed fetch wrapper for the Accountable JSON API. */
 
 import { currentToken, endSession } from "../lib/session";
+import type { EntriesPage, JournalEntry } from "./accounting";
 import * as quotesApi from "./quotes";
 
 export type Stage =
@@ -379,6 +380,53 @@ export interface SpendingMonth {
   categories: Record<BillCategory, number>;
 }
 
+/** What the books hold for a month, or for a range as a whole. */
+export interface ProfitAndLossFigures {
+  revenue_cents: number;
+  /** The six expense categories, in cents, keyed the way a bill stores them. */
+  expenses: Record<BillCategory, number>;
+  expenses_cents: number;
+  profit_cents: number;
+  /** Thousandths of a percent — 47,080 is 47.08% — null without revenue. */
+  margin_thousandths: number | null;
+}
+
+/** One month of the profit and loss statement. */
+export interface ProfitAndLossMonth extends ProfitAndLossFigures {
+  month: string;
+}
+
+/** The profit and loss figures for a range: one row per month, and the
+ * range's own totals carrying the margin. */
+export interface ProfitAndLossPayload {
+  from: string;
+  to: string;
+  months: ProfitAndLossMonth[];
+  totals: ProfitAndLossFigures;
+}
+
+/** One row of a figure's list: the entry it came from with the debit and
+ * the credit of the line that moves the figure. */
+export interface BookEntry {
+  entry_id: number;
+  entry_date: string;
+  event: string;
+  /** "invoice", "payment", "bill" or "settings", so a row can link out. */
+  record_kind: string;
+  record_id: number;
+  /** The entry this one cancels, on a reversing entry. */
+  reverses_entry_id: number | null;
+  debit_cents: number | null;
+  credit_cents: number | null;
+  created_by: string | null;
+}
+
+/** One line with the account it sits on, so a list merged across accounts
+ * still knows which figure each line moves. */
+export interface AccountEntry extends BookEntry {
+  account: string;
+}
+
 /** The payables half of the dashboard's Money section. */
 export interface Payables {
   /** Every bill not yet paid: "Bills to pay". */
@@ -577,6 +625,100 @@ function dataUrl(blob: Blob): Promise<string> {
   });
 }
 
+/** The accounting routes with their range on the query string, or the plain
+ * route when no range is asked for and the server picks its own default. */
+function withRange(path: string, from?: string, to?: string): string {
+  const params = new URLSearchParams();
+  if (from) params.set("from", from);
+  if (to) params.set("to", to);
+  const query = params.toString();
+  if (!query) {
+    return path;
+  }
+  return `${path}${path.includes("?") ? "&" : "?"}${query}`;
+}
+
+/** The entries route's own page size ceiling: a figure's list is read in as
+ * few requests as one page can hold, and then the pages after it. */
+const FIGURE_LIMIT = 200;
+
+/** One page of one account's entries in a range, as the route answers it. */
+function entriesPath(
+  account: string,
+  from: string,
+  to: string,
+  offset = 0,
+): string {
+  const params = new URLSearchParams({
+    account,
+    from,
+    to,
+    limit: String(FIGURE_LIMIT),
+  });
+  if (offset > 0) {
+    params.set("offset", String(offset));
+  }
+  return `/api/accounting/entries?${params.toString()}`;
+}
+
+/** One entry reduced to the line it puts on this account: the entries route
+ * answers with whole entries, and a figure's list shows the lines that move
+ * it. */
+function accountRow(account: string, entry: JournalEntry): AccountEntry | null {
+  const line = entry.lines.find((candidate) => candidate.account === account);
+  if (line === undefined) {
+    return null;
+  }
+  return {
+    ...entry,
+    account,
+    debit_cents: line.debit_cents,
+    credit_cents: line.credit_cents,
+  };
+}
+
+/** Every entry one account holds in the range: the route pages them, so a
+ * period longer than one page is still all of it. */
+async function accountEntries(
+  account: string,
+  from: string,
+  to: string,
+): Promise<AccountEntry[]> {
+  const rows: AccountEntry[] = [];
+  let offset = 0;
+  let page: EntriesPage;
+  do {
+    page = await request<EntriesPage>(entriesPath(account, from, to, offset));
+    for (const entry of page.entries) {
+      const row = accountRow(account, entry);
+      if (row !== null) {
+        rows.push(row);
+      }
+    }
+    offset += page.entries.length;
+  } while (page.has_more && page.entries.length > 0);
+  return rows;
+}
+
+/** The entries behind a figure that spans several accounts: the one route
+ * asked once per account, in parallel, then merged and ordered by date and
+ * entry — and they fail together, so a list is never a part-list. */
+async function entriesFor(
+  accounts: string[],
+  from: string,
+  to: string,
+): Promise<AccountEntry[]> {
+  const lists = await Promise.all(
+    accounts.map((account) => accountEntries(account, from, to)),
+  );
+  return lists
+    .flat()
+    .sort(
+      (a, b) =>
+        a.entry_date.localeCompare(b.entry_date) || a.entry_id - b.entry_id,
+    );
+}
+
 export const api = {
   organizations: {
     list: () => request<Organization[]>("/api/organizations"),
@@ -604,6 +746,15 @@ export const api = {
   },
   dashboard: {
     get: () => request<DashboardPayload>("/api/dashboard"),
+  },
+  accounting: {
+    profitAndLoss: (from?: string, to?: string) =>
+      request<ProfitAndLossPayload>(
+        withRange("/api/accounting/profit-and-loss", from, to),
+      ),
+    entries: (account: string, from: string, to: string) =>
+      accountEntries(account, from, to),
+    entriesFor,
   },
   settings: {
     get: () => request<CompanySettings>("/api/settings"),
