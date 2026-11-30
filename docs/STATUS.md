@@ -806,6 +806,11 @@ Written on the `journal` branch before the plan and the build, from `docs/change
 - **No new area file**: the Journal, the ledgers and the panel are Accounting's own pages and bullets, so `accounting.md` carries them.
 - **Three concerns settled since the intent was written, in its Decisions**: the out-of-scope line narrowed to the three reports left; `/api/accounting/entries` losing its required account and its twelve-month default so the Journal can list every entry; and the ledger's line on Sea Green rather than the cash flow chart's Coral. No checks were run for this docs-only change.
 
+## Journal, plan done (2026-11-30)
+
+- `docs/changes/journal/plan.md` written from the intent's eleven decisions and the specs written first: the contract both sides agree on — the entry-level entries read with its account, record, date and search filters, the SQL-built description, document number, record label and path, the running balance on an account's lines, the fifty-entry paging, the panel's one query per record, the filters as the query string and the ledger's chart over the existing month figures — and the four named risks behind them (a panel left on the old reply, the account filter breaking equal totals, the running balance ending elsewhere than the books, and filters seeded once).
+- Five phases ending with the build (the read and the bill's route → the shared pieces → the Journal and the ledger → the record pages → e2e, `check:quick` and the browser walk), twelve risks most-damaging first, and the proof mapped to the five criteria: `test_accounting.py`, `test_bills.py`, `AccountingPanel.test.tsx`, `Journal.test.tsx`, `Ledger.test.tsx`, `Bill.test.tsx`, `Invoice.test.tsx`, `BillsTab.test.tsx`, `accounts.test.ts` and `api/accounting.test.ts` on this machine; `accounting`, `invoices`, `bills`, `menu` and `security` in the browser. No code yet, and no checks were run for this docs-only change.
+
 ## Not started
 
 - The rest of `docs/spec.md`'s Out of scope list: roles and permissions, a phone layout, AI features, integrations, currencies other than US dollars, reports beyond the dashboard, tags and custom fields, changing the pipeline stages, import/export, more than one tax rate, and the other items listed there.
