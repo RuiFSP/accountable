@@ -3,7 +3,7 @@
 from datetime import date, timedelta
 
 import pytest
-from app import db
+from app import auth, db
 from sqlalchemy import create_engine
 
 TODAY = date.today()
@@ -358,3 +358,34 @@ def test_deleting_an_organization_with_bills_is_refused(client):
         "detail": "This organization has 2 bills, so it can't be deleted."
     }
     assert len(client.get("/api/bills").json()) == 2
+
+
+def test_reading_one_bill_sends_exactly_what_the_list_sends(client):
+    organization = _organization(client)
+    created = _bill(client, organization["id"])
+
+    read = client.get(f"/api/bills/{created['id']}")
+
+    assert read.status_code == 200, read.text
+    listed = client.get("/api/bills").json()
+    assert read.json() == listed[0]
+    # Who added it and who last changed it, the way every record sends them.
+    assert read.json()["created_by"] == auth.TEAMMATES[0]["email"]
+    assert read.json()["updated_by"] == auth.TEAMMATES[0]["email"]
+
+
+def test_an_unknown_bill_is_404_naming_it(client):
+    response = client.get("/api/bills/999999")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Bill not found"}
+
+
+def test_reading_a_bill_posts_nothing_to_the_books(client):
+    organization = _organization(client)
+    created = _bill(client, organization["id"])
+    before = client.get("/api/accounting/entries").json()
+
+    client.get(f"/api/bills/{created['id']}")
+
+    assert client.get("/api/accounting/entries").json() == before

@@ -652,6 +652,7 @@ export const api = {
       const query = params.toString();
       return request<Bill[]>(query ? `/api/bills?${query}` : "/api/bills");
     },
+    get: (id: number) => request<Bill>(`/api/bills/${id}`),
     create: (payload: BillInput) => post<Bill>("/api/bills", payload),
     update: (id: number, payload: BillInput) =>
       put<Bill>(`/api/bills/${id}`, payload),

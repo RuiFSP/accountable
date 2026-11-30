@@ -80,23 +80,13 @@ def bill_status(bill, today: date | None = None) -> BillStatus:
 
 def _row(connection, bill_id: int) -> dict:
     """One bill the way every reply sends it: the supplier's name and status."""
-    row = (
-        connection.execute(
-            select(db.bills, db.organizations.c.name.label("organization_name"))
-            .select_from(
-                db.bills.join(
-                    db.organizations,
-                    db.bills.c.organization_id == db.organizations.c.id,
-                )
-            )
-            .where(db.bills.c.id == bill_id)
+    bill = read_or_404(connection, db.bills, bill_id, "Bill")
+    supplier = connection.execute(
+        select(db.organizations.c.name).where(
+            db.organizations.c.id == bill["organization_id"]
         )
-        .mappings()
-        .one_or_none()
-    )
-    if row is None:
-        raise HTTPException(status_code=404, detail="Bill not found")
-    bill = dict(row)
+    ).scalar_one()
+    bill["organization_name"] = supplier
     bill["status"] = bill_status(bill)
     return bill
 
@@ -244,6 +234,14 @@ def list_bills(
     if status is not None:
         rows = [row for row in rows if row["status"] == status]
     return rows
+
+
+@router.get("/{bill_id}")
+def get_bill(bill_id: int) -> dict:
+    """The bill as the list's rows carry it, with who added it and who last
+    changed it; an unknown id gets read_or_404's sentence."""
+    with db.get_engine().connect() as connection:
+        return _row(connection, bill_id)
 
 
 @router.post("", status_code=201)

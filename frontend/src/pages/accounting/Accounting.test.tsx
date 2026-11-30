@@ -34,11 +34,6 @@ const PAGES = [
     willShow: "what the business owns and what it owes on a chosen day",
   },
   {
-    path: "/accounting/journal",
-    title: "Journal",
-    willShow: "every entry in date order",
-  },
-  {
     path: "/accounting/aged-balances",
     title: "Aged balances",
     willShow: "what customers owe the business",

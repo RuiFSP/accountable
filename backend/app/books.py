@@ -12,7 +12,7 @@ from __future__ import annotations
 from datetime import date
 
 from fastapi import HTTPException
-from sqlalchemy import exists, func, select
+from sqlalchemy import String, and_, case, exists, func, literal, or_, select
 
 from app import db
 from app import months as month_buckets
@@ -304,31 +304,376 @@ def month_totals(connection, account: str, start: date, end: date) -> list[dict]
     return months
 
 
-def entries_in_range(connection, account: str, start: date, end: date) -> list[dict]:
-    """The lines on the account in the range, ordered by date then entry, each
-    carrying the event and the record behind it so a page can link out."""
-    checked_account(account)
-    rows = connection.execute(
+def entries_read(
+    connection,
+    *,
+    account: str | None = None,
+    record_kind: str | None = None,
+    record_id: int | None = None,
+    start: date | None = None,
+    end: date | None = None,
+    q: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+    order: str = "new",
+) -> tuple[list[dict], bool]:
+    """One page of whole entries, oldest last when the caller asks for the
+    oldest, each entry carrying every line it holds.
+
+    The description, document number, record label and path are built from the
+    source record in SQL — the same rows the search and the page are taken
+    from, so a search never sees only the page in hand. Asked with an account,
+    each of its lines carries a running balance counted over every entry dated
+    on or before it, the balance route's own arithmetic, so the page's last
+    line is that account's balance in the books whatever else was filtered.
+    """
+    page = _entries_page(
+        account=account,
+        record_kind=record_kind,
+        record_id=record_id,
+        start=start,
+        end=end,
+        q=q,
+        order=order,
+        limit=limit,
+        offset=offset,
+    )
+    running = _running_totals(account) if account is not None else None
+    rows = connection.execute(_page_lines(page, running, order)).mappings().all()
+    entries = _grouped(rows, account)
+    # The page asked for one more entry than it returns, so has_more is read
+    # from what came back rather than guessed.
+    has_more = len(entries) > limit
+    return entries[:limit], has_more
+
+
+# What each entry's reply says, in the order the page's rows arrive.
+ENTRY_FIELDS: tuple[str, ...] = (
+    "entry_id",
+    "entry_date",
+    "event",
+    "record_kind",
+    "record_id",
+    "reverses_entry_id",
+    "reversed_by",
+    "created_by",
+    "description",
+    "document_number",
+    "record_label",
+    "record_path",
+)
+
+# The four records an entry can come from, and the only kinds a request may
+# ask for.
+RECORD_KINDS: tuple[str, ...] = ("invoice", "payment", "bill", "settings")
+
+# What the settings' own entry stands for: it has neither a number nor a
+# counterparty, and it is always the opening balance.
+OPENING_DESCRIPTION = "Opening balance"
+
+
+def _entries_page(
+    *,
+    account: str | None,
+    record_kind: str | None,
+    record_id: int | None,
+    start: date | None,
+    end: date | None,
+    q: str | None,
+    order: str,
+    limit: int,
+    offset: int,
+):
+    """The entries this request asks for, one more than the page, with the
+    record's description, number, label and path read from the record."""
+    entries = db.journal_entries
+    sources = _sources()
+    description = _description(sources)
+    number = _document_number(sources)
+    stmt = select(
+        entries.c.id.label("entry_id"),
+        entries.c.entry_date,
+        entries.c.event,
+        entries.c.record_kind,
+        entries.c.record_id,
+        entries.c.reverses_entry_id,
+        entries.c.created_by,
+        _reversed_by(entries).label("reversed_by"),
+        description.label("description"),
+        number.label("document_number"),
+        _record_label(sources).label("record_label"),
+        _record_path(sources).label("record_path"),
+    )
+    stmt = _join_sources(stmt, sources)
+    if account is not None:
+        stmt = stmt.where(_touches(entries, account))
+    if record_kind is not None:
+        stmt = stmt.where(
+            entries.c.record_kind == record_kind,
+            entries.c.record_id == record_id,
+        )
+    if start is not None:
+        stmt = stmt.where(entries.c.entry_date >= start)
+    if end is not None:
+        stmt = stmt.where(entries.c.entry_date <= end)
+    search = q.strip() if q else ""
+    if search:
+        pattern = f"%{search}%"
+        stmt = stmt.where(description.ilike(pattern) | number.ilike(pattern))
+    stmt = stmt.order_by(*_date_then_id(entries, order))
+    return stmt.limit(limit + 1).offset(offset).subquery("entries_page")
+
+
+def _sources() -> dict:
+    """The four tables an entry can come from, left-joined to it; a payment's
+    invoice comes across too, since that is where its link goes."""
+    return {
+        "invoice": db.invoices.alias("entry_invoice"),
+        "payment": db.payments.alias("entry_payment"),
+        "payment_invoice": db.invoices.alias("entry_payment_invoice"),
+        "bill": db.bills.alias("entry_bill"),
+        "organization": db.organizations.alias("entry_organization"),
+    }
+
+
+def _join_sources(stmt, sources: dict):
+    """Join the record behind the entry, and the organization it names."""
+    entries = db.journal_entries
+    kind = entries.c.record_kind
+    from_id = entries.c.record_id
+    return (
+        stmt.join(
+            sources["invoice"],
+            and_(kind == "invoice", from_id == sources["invoice"].c.id),
+            isouter=True,
+        )
+        .join(
+            sources["payment"],
+            and_(kind == "payment", from_id == sources["payment"].c.id),
+            isouter=True,
+        )
+        .join(
+            sources["payment_invoice"],
+            sources["payment"].c.invoice_id == sources["payment_invoice"].c.id,
+            isouter=True,
+        )
+        .join(
+            sources["bill"],
+            and_(kind == "bill", from_id == sources["bill"].c.id),
+            isouter=True,
+        )
+        .join(
+            sources["organization"],
+            or_(
+                sources["invoice"].c.organization_id == sources["organization"].c.id,
+                sources["bill"].c.organization_id == sources["organization"].c.id,
+                sources["payment_invoice"].c.organization_id
+                == sources["organization"].c.id,
+            ),
+            isouter=True,
+        )
+    )
+
+
+def _touches(entries, account: str):
+    """An entry with at least one line on the account: whole entries only, so
+    the entry's two totals stay equal under the account filter."""
+    lines = db.journal_lines
+    return exists(
+        select(lines.c.id).where(
+            lines.c.entry_id == entries.c.id,
+            lines.c.account == account,
+        )
+    )
+
+
+def _reversed_by(entries):
+    """The entry that cancels this one, when something has."""
+    reversals = db.journal_entries.alias("entry_reversal")
+    return (
+        select(func.min(reversals.c.id))
+        .where(reversals.c.reverses_entry_id == entries.c.id)
+        .scalar_subquery()
+    )
+
+
+def _sentence(*parts) -> str:
+    """The parts joined with " · ", as every description is written."""
+    text = parts[0]
+    for part in parts[1:]:
+        text = text + literal(" · ") + part
+    return text
+
+
+def _description(sources: dict):
+    """What the entry stands for, read from the record when the request comes
+    in: the number against the counterparty's name, a payment's reference
+    against the invoice it paid, and the opening balance for the settings."""
+    kind = db.journal_entries.c.record_kind
+    organization = sources["organization"].c.name
+    payment = sources["payment"].c
+    paid_against = _sentence(sources["payment_invoice"].c.number, organization)
+    return case(
+        (kind == "invoice", _sentence(sources["invoice"].c.number, organization)),
+        (kind == "bill", _sentence(sources["bill"].c.bill_number, organization)),
+        (
+            kind == "payment",
+            case(
+                (payment.reference.is_(None), paid_against),
+                else_=_sentence(
+                    payment.reference,
+                    sources["payment_invoice"].c.number,
+                    organization,
+                ),
+            ),
+        ),
+        else_=literal(OPENING_DESCRIPTION),
+    )
+
+
+def _document_number(sources: dict):
+    """The number the search matches: the invoice's, the bill's or the
+    payment's reference. The settings' entry has none."""
+    kind = db.journal_entries.c.record_kind
+    return case(
+        (kind == "invoice", sources["invoice"].c.number),
+        (kind == "payment", sources["payment"].c.reference),
+        (kind == "bill", sources["bill"].c.bill_number),
+        else_=None,
+    )
+
+
+def _record_label(sources: dict):
+    """How a reply names the record: the invoice's and the bill's numbers, a
+    payment named against the invoice it paid, and the settings themselves."""
+    kind = db.journal_entries.c.record_kind
+    return case(
+        (kind == "invoice", sources["invoice"].c.number),
+        (
+            kind == "payment",
+            literal("Payment on ") + sources["payment_invoice"].c.number,
+        ),
+        (kind == "bill", sources["bill"].c.bill_number),
+        (kind == "settings", literal("Settings")),
+        else_=None,
+    )
+
+
+def _record_path(sources: dict):
+    """Where the record lives, so the Journal, the panel and the ledger all
+    link to the same places: a payment goes to the invoice it paid."""
+    kind = db.journal_entries.c.record_kind
+    invoice = literal("/money/invoices/") + sources["invoice"].c.id.cast(String)
+    paid = literal("/money/invoices/") + sources["payment_invoice"].c.id.cast(String)
+    bill = literal("/money/bills/") + sources["bill"].c.id.cast(String)
+    return case(
+        (kind == "invoice", invoice),
+        (kind == "payment", paid),
+        (kind == "bill", bill),
+        (kind == "settings", literal("/settings")),
+        else_=None,
+    )
+
+
+def _date_then_id(entries, order: str):
+    """Date then entry id, in the direction the page reads."""
+    if order == "old":
+        return (entries.c.entry_date.asc(), entries.c.id.asc())
+    return (entries.c.entry_date.desc(), entries.c.id.desc())
+
+
+def _page_lines(page, running, order: str):
+    """The page's entries with their lines, in the page's own order, each line
+    beside the running balance of the account asked for."""
+    lines = db.journal_lines
+    stmt = select(
+        page.c.entry_id,
+        page.c.entry_date,
+        page.c.event,
+        page.c.record_kind,
+        page.c.record_id,
+        page.c.reverses_entry_id,
+        page.c.reversed_by,
+        page.c.created_by,
+        page.c.description,
+        page.c.document_number,
+        page.c.record_label,
+        page.c.record_path,
+        lines.c.account,
+        lines.c.debit_cents,
+        lines.c.credit_cents,
+    ).select_from(page)
+    stmt = stmt.join(lines, lines.c.entry_id == page.c.entry_id)
+    if running is not None:
+        stmt = stmt.add_columns(running.c.run_debits, running.c.run_credits).join(
+            running, running.c.line_id == lines.c.id, isouter=True
+        )
+    if order == "old":
+        return stmt.order_by(
+            page.c.entry_date.asc(),
+            page.c.entry_id.asc(),
+            lines.c.id.asc(),
+        )
+    return stmt.order_by(
+        page.c.entry_date.desc(),
+        page.c.entry_id.desc(),
+        lines.c.id.asc(),
+    )
+
+
+def _running_totals(account: str):
+    """Every line on the account with the debits and the credits summed over
+    the lines before it, in date, entry and line order — the balance route's
+    arithmetic, worked out once for the whole account rather than per line."""
+    entries, lines = db.journal_entries, db.journal_lines
+    within = [entries.c.entry_date, entries.c.id, lines.c.id]
+    debits = func.coalesce(func.sum(lines.c.debit_cents).over(order_by=within), 0)
+    credits = func.coalesce(func.sum(lines.c.credit_cents).over(order_by=within), 0)
+    return (
         select(
-            db.journal_entries.c.id.label("entry_id"),
-            db.journal_entries.c.entry_date,
-            db.journal_entries.c.event,
-            db.journal_entries.c.record_kind,
-            db.journal_entries.c.record_id,
-            db.journal_entries.c.reverses_entry_id,
-            db.journal_lines.c.debit_cents,
-            db.journal_lines.c.credit_cents,
-            db.journal_entries.c.created_by,
+            lines.c.id.label("line_id"),
+            debits.label("run_debits"),
+            credits.label("run_credits"),
         )
-        .select_from(_lines_join())
-        .where(
-            db.journal_lines.c.account == account,
-            db.journal_entries.c.entry_date >= start,
-            db.journal_entries.c.entry_date <= end,
+        .select_from(lines.join(entries, lines.c.entry_id == entries.c.id))
+        .where(lines.c.account == account)
+        .cte("account_running")
+    )
+
+
+def _grouped(rows, account: str | None) -> list[dict]:
+    """The page's line rows as whole entries, in the order they arrived, with
+    each entry's two totals worked out from its own lines."""
+    entries: list[dict] = []
+    for row in rows:
+        if not entries or entries[-1]["entry_id"] != row["entry_id"]:
+            entry = {field: row[field] for field in ENTRY_FIELDS}
+            entry["lines"] = []
+            entries.append(entry)
+        entries[-1]["lines"].append(
+            {
+                "account": row["account"],
+                "debit_cents": row["debit_cents"],
+                "credit_cents": row["credit_cents"],
+                "running_balance_cents": _running_balance(row, account),
+            }
         )
-        .order_by(db.journal_entries.c.entry_date, db.journal_entries.c.id)
-    ).mappings()
-    return [dict(row) for row in rows]
+    for entry in entries:
+        entry["debit_total_cents"] = sum(
+            line["debit_cents"] or 0 for line in entry["lines"]
+        )
+        entry["credit_total_cents"] = sum(
+            line["credit_cents"] or 0 for line in entry["lines"]
+        )
+    return entries
+
+
+def _running_balance(row, account: str | None) -> int | None:
+    """The account's balance at this line, read in its own direction; nothing
+    for a line on another account, or when no account was asked for."""
+    if account is None or row["run_debits"] is None:
+        return None
+    return _balance(account, int(row["run_debits"]), int(row["run_credits"]))
 
 
 def _lines_join():

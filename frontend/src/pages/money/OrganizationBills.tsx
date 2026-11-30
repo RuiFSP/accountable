@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 
 import { api, type Organization } from "../../api/client";
 import StatusBadge from "../../components/StatusBadge";
@@ -38,7 +39,7 @@ export default function OrganizationBills({
         <ul className="link-list">
           {bills.map((bill) => (
             <li key={bill.id}>
-              <span>{bill.bill_number}</span>
+              <Link to={`/money/bills/${bill.id}`}>{bill.bill_number}</Link>
               <span className="muted">{formatDate(bill.due_date)}</span>
               <span className="num">{formatUsd(bill.total_cents)}</span>
               <StatusBadge tone={STATUS_TONES[bill.status]}>

@@ -323,6 +323,54 @@ test("a bill number is refused whatever the case, through the page and the API",
   expect(allowed.status(), await allowed.text()).toBe(201);
 });
 
+test("the bill's number opens its page with its panel, and back keeps the view", async ({
+  page,
+  request,
+}) => {
+  const consoleErrors = watchConsole(page);
+  const sample = await listBills(request);
+  const overdue = sample.filter((bill) => bill.status === "overdue");
+  expect(overdue.length).toBeGreaterThan(0);
+  const target = overdue[0];
+
+  await page.goto("/money/bills");
+  await page.getByLabel("Status").selectOption("overdue");
+  await expect(page.locator("tbody tr")).toHaveCount(overdue.length);
+  await expect(page).toHaveURL(/\/money\/bills\?status=overdue$/);
+
+  await row(page, target.bill_number)
+    .getByRole("link", { name: target.bill_number })
+    .click();
+  await expect(page).toHaveURL(new RegExp(`/money/bills/${target.id}$`));
+  await expect(page.locator(".page-title h2")).toHaveText(target.bill_number);
+
+  // The bill's own entries, and nothing on the page that could change them.
+  const panel = page.locator("section.panel", {
+    has: page.getByRole("heading", { name: "Accounting" }),
+  });
+  await expect(panel.locator(".entry")).not.toHaveCount(0);
+  await expect(panel.getByRole("button")).toHaveCount(0);
+
+  // Back finds the tab with the view it had.
+  await page.goBack();
+  await expect(page).toHaveURL(/\/money\/bills\?status=overdue$/);
+  await expect(page.getByLabel("Status")).toHaveValue("overdue");
+  await expect(page.locator("tbody tr")).toHaveCount(overdue.length);
+
+  // And the row's actions still act from it.
+  await page.getByLabel("Status").selectOption("");
+  const paidUp = markResponse(page, "paid");
+  await row(page, target.bill_number)
+    .getByRole("button", { name: "Mark paid" })
+    .click();
+  expect((await paidUp).ok()).toBe(true);
+  await expect(
+    row(page, target.bill_number).locator(".badge-positive"),
+  ).toHaveText("Paid");
+
+  expect(consoleErrors()).toEqual([]);
+});
+
 test("another teammate's edit credits both emails in the dialog", async ({
   page,
   request,

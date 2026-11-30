@@ -213,6 +213,8 @@ test("a fresh visit starts light and the menu flips every page", async ({
     `/contacts/${contactId}`,
     `/deals/${dealId}`,
     quotePath,
+    "/accounting/ledger/cash",
+    "/money/bills/1",
   ];
   for (const path of paths) {
     await page.goto(path);

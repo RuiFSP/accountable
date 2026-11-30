@@ -1,5 +1,7 @@
-"""The books' figures for the reports to come: any account's balance on a
-given date, its totals month by month, and the entries behind any figure.
+"""The books' figures for the Journal, the ledgers and the panels: any
+account's balance on a given date, its totals month by month, and the entries
+themselves — whole, newest first, with the record behind each one read from
+the record when the request comes in.
 
 The routes only read — nothing posts, changes or deletes an entry by hand —
 and every entry they return carries the record's kind and id, so a figure can
@@ -7,6 +9,7 @@ link to its invoice, payment or bill (accounting decision 10).
 """
 
 from datetime import date
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query
 
@@ -16,6 +19,13 @@ from app import months as month_buckets
 router = APIRouter(prefix="/api/accounting", tags=["accounting"])
 
 RANGE_MESSAGE = "The from date must be on or before the to date."
+KIND_AND_ID_MESSAGE = "Give a record's kind and id together, or not at all."
+# One page is fifty entries; a page may not be asked for more than this, so a
+# request can never read the whole books at once.
+PAGE = 50
+MAX_PAGE = 200
+
+Order = Literal["new", "old"]
 
 
 def _range(start: date | None, end: date | None) -> tuple[date, date]:
@@ -52,12 +62,45 @@ def account_months(
 
 @router.get("/entries")
 def account_entries(
-    account: str,
+    account: str | None = None,
     from_: date | None = Query(default=None, alias="from"),
     to: date | None = None,
+    q: str | None = None,
+    record_kind: str | None = None,
+    record_id: int | None = None,
+    limit: int = Query(default=PAGE, ge=1, le=MAX_PAGE),
+    offset: int = Query(default=0, ge=0),
+    order: Order = "new",
 ) -> dict:
-    """The lines on the account in the range, ordered by date then entry."""
-    start, end = _range(from_, to)
+    """One page of whole entries, newest first unless the oldest are asked
+    for, each with its lines and its two equal totals.
+
+    Every filter is optional: without one, this is every entry. An account
+    selects the entries that touch it, a record exactly the entries it made,
+    and the dates the entries dated in the range; the search matches the
+    description or the document number, both read from the record.
+    """
+    if (record_kind is None) != (record_id is None):
+        raise HTTPException(status_code=400, detail=KIND_AND_ID_MESSAGE)
+    if record_kind is not None and record_kind not in books.RECORD_KINDS:
+        raise HTTPException(
+            status_code=400, detail=f'Unknown record kind "{record_kind}".'
+        )
+    if account is not None:
+        books.checked_account(account)
+    if from_ is not None and to is not None and from_ > to:
+        raise HTTPException(status_code=400, detail=RANGE_MESSAGE)
     with db.get_engine().connect() as connection:
-        rows = books.entries_in_range(connection, account, start, end)
-    return {"account": account, "from": start, "to": end, "entries": rows}
+        entries, has_more = books.entries_read(
+            connection,
+            account=account,
+            record_kind=record_kind,
+            record_id=record_id,
+            start=from_,
+            end=to,
+            q=q,
+            limit=limit,
+            offset=offset,
+            order=order,
+        )
+    return {"entries": entries, "has_more": has_more}

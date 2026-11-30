@@ -18,6 +18,7 @@ import {
   type PaymentMethod,
 } from "../../api/client";
 import { downloadPdf, invoicesApi } from "../../api/invoices";
+import AccountingPanel from "../../components/AccountingPanel";
 import ConfirmDialog from "../../components/ConfirmDialog";
 import Field from "../../components/Field";
 import InvoiceForm from "../../components/InvoiceForm";
@@ -464,6 +465,10 @@ export default function InvoicePage() {
       queryClient.invalidateQueries({ queryKey: ["invoices"] }),
       queryClient.invalidateQueries({ queryKey: ["deals"] }),
       queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+      // Every write that moves entries settles the panel on what the server
+      // stored: the invoice's own entries and each payment's (AGENTS, every
+      // write settles on the server's copy).
+      queryClient.invalidateQueries({ queryKey: ["entries"] }),
     ]);
 
   if (invoiceQuery.isLoading) {
@@ -594,6 +599,19 @@ export default function InvoicePage() {
       <PaymentsPanel
         invoice={invoice}
         onDelete={(payment) => ask({ action: "payment", payment })}
+      />
+
+      {/* The invoice's own entries first, then each payment's beside the
+          payment that made them (accounting decision 12). */}
+      <AccountingPanel
+        sources={[
+          { kind: "invoice", id: invoice.id },
+          ...invoice.payments.map((payment) => ({
+            kind: "payment" as const,
+            id: payment.id,
+            heading: `Payment ${formatUsdWithCents(payment.amount_cents)} on ${formatDate(payment.paid_on)}`,
+          })),
+        ]}
       />
 
       <section className="panel">

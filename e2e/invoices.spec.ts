@@ -407,3 +407,40 @@ test("an invoice from a quote carries its link, and the rate notice names both r
 
   expect(consoleErrors()).toEqual([]);
 });
+
+test("the invoice's Accounting panel shows its issue entry and each payment's", async ({
+  page,
+  request,
+}) => {
+  const consoleErrors = watchConsole(page);
+  await signIn(page);
+  const deal = await createWonDeal(request, "E2E panel invoice", 100_000);
+  const invoiceId = await issueInvoice(request, deal.id, isoDaysFromNow(-3));
+
+  await page.goto(`/money/invoices/${invoiceId}`);
+  const panel = page.locator("section.panel", {
+    has: page.getByRole("heading", { name: "Accounting" }),
+  });
+  await expect(panel).toBeVisible();
+  // The issue entry, with its debit and credit totals equal at the foot.
+  await expect(panel.locator(".entry")).toHaveCount(1);
+  const totals = await panel
+    .locator(".entry")
+    .first()
+    .locator("tfoot td")
+    .allInnerTexts();
+  expect(totals).toHaveLength(2);
+  expect(totals[0]).toBe(totals[1]);
+
+  // Recording a payment adds its entry to the panel at once, under the
+  // payment that made it.
+  await page.getByRole("button", { name: "Record payment" }).click();
+  const dialog = page.getByRole("dialog", { name: "Record payment" });
+  await dialog.getByRole("button", { name: "Record" }).click();
+  await expect(dialog).toBeHidden();
+
+  await expect(panel.getByRole("heading", { name: /^Payment / })).toBeVisible();
+  await expect(panel.locator(".entry")).toHaveCount(2);
+
+  expect(consoleErrors()).toEqual([]);
+});

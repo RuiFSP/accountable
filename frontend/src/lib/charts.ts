@@ -1,5 +1,6 @@
 /** Chart mapping: dashboard payload → what the charts and funnel render. */
 
+import type { MonthRow } from "../api/accounting";
 import type {
   AgingRow,
   BillCategory,
@@ -135,6 +136,20 @@ export function spendingBars(
       color: CATEGORY_COLORS[category],
       share: row.categories[category] / tallest,
     })),
+  }));
+}
+
+export interface LedgerPoint {
+  label: string;
+  balanceCents: number;
+}
+
+/** The ledger's chart points: each of the twelve month ends' balance, the
+ * same labels the dashboard's charts plot, oldest first. */
+export function ledgerRows(months: MonthRow[]): LedgerPoint[] {
+  return months.map((month) => ({
+    label: monthLabel(month.month),
+    balanceCents: month.balance_cents,
   }));
 }
 

@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, type Bill, type Organization } from "../../api/client";
@@ -72,7 +73,9 @@ function renderPanel() {
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <OrganizationBills record={record} />
+      <MemoryRouter>
+        <OrganizationBills record={record} />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -108,12 +111,17 @@ describe("OrganizationBills panel", () => {
     expect(within(second).getByText("Unpaid")).toBeTruthy();
   });
 
-  it("offers no actions", async () => {
+  it("opens each bill from its number, and offers no other action", async () => {
     renderPanel();
 
     expect(await screen.findByText("VS-2026-01")).toBeTruthy();
+    // Marking paid, editing and deleting stay in the Bills tab; here the
+    // number is the one way in (bills decision 7).
     expect(screen.queryByRole("button")).toBeNull();
-    expect(screen.queryByRole("link")).toBeNull();
+    expect(
+      screen.getAllByRole("link").map((link) => link.getAttribute("href")),
+    ).toEqual(["/money/bills/1", "/money/bills/2"]);
+    expect(screen.getByRole("link", { name: "VS-2026-06" })).toBeTruthy();
   });
 
   it("asks for that organization's bills only", async () => {

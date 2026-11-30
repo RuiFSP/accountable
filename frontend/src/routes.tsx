@@ -30,7 +30,9 @@ import Settings from "./pages/Settings";
 import AgedBalances from "./pages/accounting/AgedBalances";
 import BalanceSheet from "./pages/accounting/BalanceSheet";
 import Journal from "./pages/accounting/Journal";
+import Ledger from "./pages/accounting/Ledger";
 import ProfitAndLoss from "./pages/accounting/ProfitAndLoss";
+import BillPage from "./pages/money/Bill";
 import BillsTab from "./pages/money/BillsTab";
 import DealInvoices from "./pages/money/DealInvoices";
 import InvoicePage from "./pages/money/Invoice";
@@ -115,6 +117,7 @@ export function AppRoutes() {
               <Route path="invoices/*" element={<InvoicesTab />} />
               <Route path="invoices/:id" element={<InvoicePage />} />
               <Route path="bills/*" element={<BillsTab />} />
+              <Route path="bills/:id" element={<BillPage />} />
               <Route
                 path="*"
                 element={<Navigate to="/money/quotes" replace />}
@@ -128,6 +131,7 @@ export function AppRoutes() {
               <Route path="profit-and-loss" element={<ProfitAndLoss />} />
               <Route path="balance-sheet" element={<BalanceSheet />} />
               <Route path="journal" element={<Journal />} />
+              <Route path="ledger/:account" element={<Ledger />} />
               <Route path="aged-balances" element={<AgedBalances />} />
               <Route
                 path="*"

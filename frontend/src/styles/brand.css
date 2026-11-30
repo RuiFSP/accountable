@@ -2551,3 +2551,100 @@ textarea:focus-visible {
   max-height: 64px;
   margin-bottom: 8px;
 }
+
+/* The Journal's filters and entry rows, and the ledger's lines: the reads
+   the Accounting section serves (docs/specs/accounting.md). */
+
+.journal-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+/* The account and the search take the room; the two dates keep their own
+   width, so the row reads across instead of stacking down the panel. */
+.journal-filters .field {
+  flex: 0 1 auto;
+  min-width: 150px;
+}
+
+.journal-filters .field:first-child {
+  flex: 1 1 200px;
+}
+
+.journal-filters .field:last-child {
+  flex: 2 1 280px;
+}
+
+.entry-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.entry {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--color-grid);
+}
+
+.entry:first-child {
+  padding-top: 0;
+}
+
+.entry:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+/* The date, the description, the reversal marks, the record and whoever
+   posted it: one line that wraps, with the person pushed to the right. */
+.entry-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 12px;
+  margin-bottom: 8px;
+}
+
+.entry-head .entry-date {
+  font-weight: 600;
+}
+
+.entry-mark {
+  padding: 1px 9px;
+  border: 1px solid var(--color-grid);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-ink-muted);
+}
+
+.entry-head .entry-by {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--color-ink-muted);
+}
+
+/* Money columns keep their headers over their figures. */
+.entry-lines th:nth-child(n + 2) {
+  text-align: right;
+}
+
+.ledger-lines th:nth-child(n + 4) {
+  text-align: right;
+}
+
+.entry-list + .btn,
+.ledger-lines + .btn {
+  margin-top: 16px;
+}
+
+/* The totals row is ruled above rather than under: the header's rule belongs
+   to the head of the table, and the foot's own line would run only as wide
+   as its first cell. */
+.mini-table tfoot th,
+.mini-table tfoot td {
+  border-top: 1px solid var(--color-grid);
+  border-bottom: 0;
+}

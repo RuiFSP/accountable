@@ -11,9 +11,15 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "./api/client";
+import { accountingApi } from "./api/accounting";
 import type { Quote } from "./api/quotes";
 import { signInLocal } from "./lib/session";
 import { AppRoutes } from "./routes";
+
+vi.mock("./api/accounting", () => ({
+  accountingApi: { entries: vi.fn(), months: vi.fn() },
+  PAGE_SIZE: 50,
+}));
 
 vi.mock("./api/client", () => ({
   api: {
@@ -62,6 +68,7 @@ vi.mock("./api/client", () => ({
     },
     bills: {
       list: vi.fn(),
+      get: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
       remove: vi.fn(),
@@ -157,6 +164,16 @@ beforeEach(async () => {
   vi.mocked(api.products.list).mockResolvedValue([]);
   vi.mocked(api.quotes.list).mockResolvedValue({ quotes: [] });
   vi.mocked(api.bills.list).mockResolvedValue([]);
+  vi.mocked(accountingApi.entries).mockResolvedValue({
+    entries: [],
+    has_more: false,
+  });
+  vi.mocked(accountingApi.months).mockResolvedValue({
+    account: "cash",
+    from: "2026-01-01",
+    to: "2026-12-31",
+    months: [],
+  });
   await signInForTests();
 });
 
@@ -331,5 +348,62 @@ describe("organization page panels", () => {
     expect(await screen.findByText("VS-2026-01")).toBeTruthy();
     expect(screen.getByRole("heading", { name: /Bills/ })).toBeTruthy();
     expect(api.bills.list).toHaveBeenCalledWith(undefined, undefined, 3);
+  });
+});
+
+describe("the bill page and the ledger", () => {
+  it("opens a bill's page at /money/bills/:id", async () => {
+    vi.mocked(api.bills.get).mockResolvedValue({
+      id: 9,
+      organization_id: 3,
+      organization_name: "Vantage Software",
+      bill_number: "VS-2026-09",
+      bill_date: "2026-01-20",
+      due_date: "2026-02-19",
+      category: "Software",
+      amount_cents: 49_000,
+      tax_cents: 3_920,
+      total_cents: 52_920,
+      notes: null,
+      paid_date: null,
+      status: "unpaid",
+      created_by: null,
+      updated_by: null,
+    });
+
+    renderAt("/money/bills/9");
+
+    expect(
+      await screen.findByRole("heading", { name: "VS-2026-09" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("banner")).toBeTruthy();
+    expect(api.bills.get).toHaveBeenCalledWith(9);
+    expect(
+      await screen.findByRole("heading", { name: "Accounting" }),
+    ).toBeTruthy();
+  });
+
+  it("opens an account's ledger at /accounting/ledger/:account", async () => {
+    renderAt("/accounting/ledger/cash");
+
+    expect(
+      await screen.findByRole("heading", { name: "Cash ledger" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("banner")).toBeTruthy();
+    expect(accountingApi.months).toHaveBeenCalledWith("cash");
+    expect(accountingApi.entries).toHaveBeenCalledWith({
+      account: "cash",
+      order: "old",
+      limit: 50,
+      offset: 0,
+    });
+  });
+
+  it("sends /accounting/ledger with no key to profit and loss", () => {
+    renderAt("/accounting/ledger");
+
+    expect(
+      screen.getByRole("heading", { name: "Profit and loss" }),
+    ).toBeTruthy();
   });
 });

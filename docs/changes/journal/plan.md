@@ -41,10 +41,11 @@ Based on `docs/changes/journal/intent.md` (the bar, with its eleven decisions) a
 - `frontend/src/pages/accounting/Journal.tsx` — the placeholder becomes the page: filters in the search params (account select from `lib/accounts.ts`, the two dates, the search box), the entries newest first through the shared rows, Load more, an empty line when a filter finds nothing.
 - `frontend/src/routes.tsx` — `/money/bills/:id` beside the invoice page, and `/accounting/ledger/:account` before the section's unknown-sub-path redirect (so `/accounting/ledger` with no key still lands on Profit and loss).
 - `frontend/src/pages/money/Invoice.tsx` — the Accounting panel below its payments, one query per source; `refresh()` also invalidates the `["entries"]` prefix, so recording or deleting a payment and voiding settle on the server's copy (AGENTS, every write).
-- `frontend/src/pages/money/BillsTab.tsx` — `onOpen` to the bill's page the way the invoices table has it, and its mark paid, mark unpaid, edit and delete paths invalidate `["entries"]` too.
+- `frontend/src/pages/money/BillsTab.tsx` — `onOpen` to the bill's page the way the invoices table has it, the bill number as the link the spec asks for (bills decision 7), its status view in `?status=` so back from a bill's page finds it again, and its mark paid, mark unpaid, edit and delete paths invalidate `["entries"]` too.
 - `frontend/src/pages/money/OrganizationBills.tsx` — the supplier's number links to the bill's page.
+- `frontend/src/components/DataTable.tsx` — two optional props, `filterValues` and `onFilterChange`, so a page can keep its filters in the URL; without them the table keeps them itself, exactly as before. Added by the build: the bills tab's status view has to survive back from a bill's page (AGENTS, URL state), and no other table passes them.
 - `frontend/src/lib/charts.ts` — `ledgerRows` beside `cashFlowRows`, over the existing `TOOLTIP_STYLE`.
-- `frontend/src/styles/brand.css` — only what the walk finds missing: the journal's table and the ledger's chart box on the existing `.panel`, `.tabs` and `.chart-box` classes.
+- `frontend/src/styles/brand.css` — only what the walk finds missing: the journal's filters and entry rows — one row of filters, the entry head, the totals rule and the money columns' headers over their figures — on the existing `.panel`, `.tabs` and `.chart-box` classes.
 - `frontend/src/pages/accounting/Accounting.test.tsx` (the three placeholders keep their lines and their no-request test; the Journal case leaves it), `pages/money/Invoice.test.tsx`, `BillsTab.test.tsx`, `OrganizationBills.test.tsx` and `routes.extra.test.tsx` as the walk shows.
 
 ### End-to-end
