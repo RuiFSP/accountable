@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import type { CashFlow, DashboardPayload } from "../api/client";
+import type {
+  CashFlow,
+  DashboardPayload,
+  ProfitAndLossPayload,
+} from "../api/client";
 import { BILL_CATEGORIES, CATEGORY_COLORS } from "./bills";
 import {
   agingRows,
@@ -11,6 +15,7 @@ import {
   monthLabel,
   monthYearLabel,
   paymentMonths,
+  profitAndLossRows,
   spendingBars,
 } from "./charts";
 import { formatUsd } from "./money";
@@ -246,6 +251,115 @@ describe("spendingBars", () => {
       spendingBars(empty).every((bar) =>
         bar.segments.every((segment) => segment.share === 0),
       ),
+    ).toBe(true);
+  });
+});
+
+const profitAndLossMonths = [
+  "2025-12",
+  "2026-01",
+  "2026-02",
+  "2026-03",
+  "2026-04",
+  "2026-05",
+  "2026-06",
+  "2026-07",
+  "2026-08",
+  "2026-09",
+  "2026-10",
+  "2026-11",
+];
+
+/** One month's figures: a tenth of the index in revenue, a hundredth in
+ * Software, the rest empty. */
+function plFigures(index: number) {
+  const software = index * 1_000;
+  const revenue = index * 10_000;
+  return {
+    revenue_cents: revenue,
+    expenses: {
+      Software: software,
+      Contractors: 0,
+      Travel: 0,
+      Office: 0,
+      Marketing: 0,
+      Other: 0,
+    },
+    expenses_cents: software,
+    profit_cents: revenue - software,
+    margin_thousandths: null,
+  };
+}
+
+const profitAndLoss: ProfitAndLossPayload = {
+  from: "2025-12-01",
+  to: "2026-11-30",
+  months: profitAndLossMonths.map((month, index) => ({
+    month,
+    ...plFigures(index),
+  })),
+  // The indices 0 to 11 sum to 66.
+  totals: plFigures(66),
+};
+
+describe("profitAndLossRows", () => {
+  it("keeps the months in order with their labels", () => {
+    const rows = profitAndLossRows(profitAndLoss);
+
+    expect(rows).toHaveLength(12);
+    expect(rows.map((row) => row.month)).toEqual(
+      profitAndLoss.months.map((row) => row.month),
+    );
+    expect(rows.map((row) => row.label)).toEqual([
+      "Dec",
+      "Jan",
+      "Feb",
+      "Mar",
+      "Apr",
+      "May",
+      "Jun",
+      "Jul",
+      "Aug",
+      "Sep",
+      "Oct",
+      "Nov",
+    ]);
+  });
+
+  it("carries revenue, all six categories and profit as cents", () => {
+    const rows = profitAndLossRows(profitAndLoss);
+
+    expect(rows[1]).toEqual({
+      month: "2026-01",
+      label: "Jan",
+      revenueCents: 10_000,
+      categories: {
+        Software: 1_000,
+        Contractors: 0,
+        Travel: 0,
+        Office: 0,
+        Marketing: 0,
+        Other: 0,
+      },
+      profitCents: 9_000,
+    });
+    expect(rows[11].revenueCents).toBe(110_000);
+    expect(rows[11].categories.Software).toBe(11_000);
+    expect(rows[11].profitCents).toBe(99_000);
+    expect(Object.keys(rows[11].categories)).toEqual(BILL_CATEGORIES);
+  });
+
+  it("never drops a month with nothing in it", () => {
+    const rows = profitAndLossRows({
+      ...profitAndLoss,
+      months: [{ month: "2026-01", ...plFigures(0) }],
+    });
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ month: "2026-01", revenueCents: 0 });
+    expect(rows[0].profitCents).toBe(0);
+    expect(
+      BILL_CATEGORIES.every((category) => rows[0].categories[category] === 0),
     ).toBe(true);
   });
 });

@@ -1,5 +1,5 @@
 """The double-entry books: the fixed chart, how each event posts, how an undo
-reverses, and the three reads the accounting routes serve.
+reverses, and the four reads the accounting routes serve.
 
 An entry lands in the same transaction as the record it comes from, so neither
 exists without the other. Entries are never updated or deleted: an undo mirrors
@@ -48,6 +48,15 @@ EXPENSE_ACCOUNTS: dict[str, str] = {
     "Marketing": "expense_marketing",
     "Other": "expense_other",
 }
+
+# The same six the other way round, to name a category from its account.
+ACCOUNT_CATEGORIES: dict[str, str] = {
+    account: category for category, account in EXPENSE_ACCOUNTS.items()
+}
+
+# The accounts the profit and loss figures are read from: revenue and the six
+# expense accounts, and nothing else (accounting decision 10).
+PROFIT_ACCOUNTS: tuple[str, ...] = ("revenue", *EXPENSE_ACCOUNTS.values())
 
 
 def _legs(
@@ -329,6 +338,99 @@ def entries_in_range(connection, account: str, start: date, end: date) -> list[d
         .order_by(db.journal_entries.c.entry_date, db.journal_entries.c.id)
     ).mappings()
     return [dict(row) for row in rows]
+
+
+def profit_and_loss(connection, start: date, end: date) -> dict:
+    """The revenue, the expenses by category, the profit and the margin for
+    every calendar month the range touches, and for the range as a whole.
+
+    Every figure comes from the journal entries alone: revenue reads the
+    Revenue account as credits less debits, each category its own expense
+    account as debits less credits, so nothing is worked out again from the
+    invoices and bills (accounting decision 10). The margin is in thousandths
+    of a percent, and is null wherever there is no revenue to divide by.
+    """
+    figures = {
+        month_buckets.month_key(day): _figures() for day in _month_starts(start, end)
+    }
+    for day, account, debits, credits in _profit_lines(connection, start, end):
+        month = figures.get(month_buckets.month_key(day))
+        if month is not None:
+            _count(month, account, int(debits), int(credits))
+    months = [_month_row(key, month) for key, month in figures.items()]
+    return {"from": start, "to": end, "months": months, "totals": _totals_row(months)}
+
+
+def _profit_lines(connection, start: date, end: date):
+    """Every line on those accounts in the range, grouped to a day and an
+    account: one query, and the only read the figures need."""
+    return connection.execute(
+        select(
+            db.journal_entries.c.entry_date,
+            db.journal_lines.c.account,
+            func.coalesce(func.sum(db.journal_lines.c.debit_cents), 0),
+            func.coalesce(func.sum(db.journal_lines.c.credit_cents), 0),
+        )
+        .select_from(_lines_join())
+        .where(
+            db.journal_lines.c.account.in_(PROFIT_ACCOUNTS),
+            db.journal_entries.c.entry_date >= start,
+            db.journal_entries.c.entry_date <= end,
+        )
+        .group_by(db.journal_entries.c.entry_date, db.journal_lines.c.account)
+    )
+
+
+def _figures() -> dict:
+    """Zero figures for one month, or for the range, ready to be counted into."""
+    return {
+        "revenue_cents": 0,
+        "expenses": {category: 0 for category in EXPENSE_ACCOUNTS},
+    }
+
+
+def _count(figures: dict, account: str, debits: int, credits: int) -> None:
+    """One day's lines on one account, read in the direction it moves its
+    figure: revenue up with credits, an expense up with debits."""
+    if account == "revenue":
+        figures["revenue_cents"] += credits - debits
+        return
+    figures["expenses"][ACCOUNT_CATEGORIES[account]] += debits - credits
+
+
+def _month_row(key: str, figures: dict) -> dict:
+    return {"month": key, **_figures_row(figures)}
+
+
+def _totals_row(months: list[dict]) -> dict:
+    """The range as a whole: the months summed, then the margin on the sums."""
+    totals = _figures()
+    for month in months:
+        totals["revenue_cents"] += month["revenue_cents"]
+        for category, cents in month["expenses"].items():
+            totals["expenses"][category] += cents
+    return _figures_row(totals)
+
+
+def _figures_row(figures: dict) -> dict:
+    revenue = figures["revenue_cents"]
+    expenses = sum(figures["expenses"].values())
+    profit = revenue - expenses
+    return {
+        "revenue_cents": revenue,
+        "expenses": figures["expenses"],
+        "expenses_cents": expenses,
+        "profit_cents": profit,
+        "margin_thousandths": _margin(profit, revenue),
+    }
+
+
+def _margin(profit_cents: int, revenue_cents: int) -> int | None:
+    """The margin in thousandths of a percent — 47_080 for 47.08% — and null
+    when there is no revenue, so nothing ever divides by zero."""
+    if revenue_cents == 0:
+        return None
+    return round(profit_cents * 100_000 / revenue_cents)
 
 
 def _lines_join():

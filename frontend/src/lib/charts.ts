@@ -7,6 +7,7 @@ import type {
   CashFlowForecastMonth,
   DashboardPayload,
   PaymentPoint,
+  ProfitAndLossPayload,
   Stage,
 } from "../api/client";
 import { BILL_CATEGORIES, CATEGORY_COLORS } from "./bills";
@@ -135,6 +136,33 @@ export function spendingBars(
       color: CATEGORY_COLORS[category],
       share: row.categories[category] / tallest,
     })),
+  }));
+}
+
+export interface ProfitAndLossRow {
+  month: string;
+  label: string;
+  revenueCents: number;
+  /** The six expense categories in cents, keyed the way a bill stores them. */
+  categories: Record<BillCategory, number>;
+  profitCents: number;
+}
+
+/**
+ * The profit and loss payload → the chart's rows: the months in order with
+ * their labels, their revenue, all six categories and their profit as cents.
+ * Every month of the range is kept, so one with nothing in it still holds
+ * its place on the axis.
+ */
+export function profitAndLossRows(
+  payload: ProfitAndLossPayload,
+): ProfitAndLossRow[] {
+  return payload.months.map((row) => ({
+    month: row.month,
+    label: monthLabel(row.month),
+    revenueCents: row.revenue_cents,
+    categories: { ...row.expenses },
+    profitCents: row.profit_cents,
   }));
 }
 

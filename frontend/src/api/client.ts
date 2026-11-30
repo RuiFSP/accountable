@@ -379,6 +379,59 @@ export interface SpendingMonth {
   categories: Record<BillCategory, number>;
 }
 
+/** What the books hold for a month, or for a range as a whole. */
+export interface ProfitAndLossFigures {
+  revenue_cents: number;
+  /** The six expense categories, in cents, keyed the way a bill stores them. */
+  expenses: Record<BillCategory, number>;
+  expenses_cents: number;
+  profit_cents: number;
+  /** Thousandths of a percent — 47,080 is 47.08% — null without revenue. */
+  margin_thousandths: number | null;
+}
+
+/** One month of the profit and loss statement. */
+export interface ProfitAndLossMonth extends ProfitAndLossFigures {
+  month: string;
+}
+
+/** The profit and loss figures for a range: one row per month, and the
+ * range's own totals carrying the margin. */
+export interface ProfitAndLossPayload {
+  from: string;
+  to: string;
+  months: ProfitAndLossMonth[];
+  totals: ProfitAndLossFigures;
+}
+
+/** One line on an account, as the entries route returns it. */
+export interface BookEntry {
+  entry_id: number;
+  entry_date: string;
+  event: string;
+  /** "invoice", "payment", "bill" or "settings", so a row can link out. */
+  record_kind: string;
+  record_id: number;
+  /** The entry this one cancels, on a reversing entry. */
+  reverses_entry_id: number | null;
+  debit_cents: number | null;
+  credit_cents: number | null;
+  created_by: string | null;
+}
+
+/** One line with the account it sits on, so a list merged across accounts
+ * still knows which figure each line moves. */
+export interface AccountEntry extends BookEntry {
+  account: string;
+}
+
+export interface BookEntriesReply {
+  account: string;
+  from: string;
+  to: string;
+  entries: BookEntry[];
+}
+
 /** The payables half of the dashboard's Money section. */
 export interface Payables {
   /** Every bill not yet paid: "Bills to pay". */
@@ -577,6 +630,50 @@ function dataUrl(blob: Blob): Promise<string> {
   });
 }
 
+/** The accounting routes with their range on the query string, or the plain
+ * route when no range is asked for and the server picks its own default. */
+function withRange(path: string, from?: string, to?: string): string {
+  const params = new URLSearchParams();
+  if (from) params.set("from", from);
+  if (to) params.set("to", to);
+  const query = params.toString();
+  if (!query) {
+    return path;
+  }
+  return `${path}${path.includes("?") ? "&" : "?"}${query}`;
+}
+
+function entriesPath(account: string, from: string, to: string): string {
+  return withRange(
+    `/api/accounting/entries?account=${encodeURIComponent(account)}`,
+    from,
+    to,
+  );
+}
+
+/** The entries behind a figure that spans several accounts: the one route
+ * asked once per account, in parallel, then merged and ordered by date and
+ * entry — and they fail together, so a list is never a part-list. */
+async function entriesFor(
+  accounts: string[],
+  from: string,
+  to: string,
+): Promise<AccountEntry[]> {
+  const replies = await Promise.all(
+    accounts.map((account) =>
+      request<BookEntriesReply>(entriesPath(account, from, to)),
+    ),
+  );
+  return replies
+    .flatMap((reply) =>
+      reply.entries.map((entry) => ({ ...entry, account: reply.account })),
+    )
+    .sort(
+      (a, b) =>
+        a.entry_date.localeCompare(b.entry_date) || a.entry_id - b.entry_id,
+    );
+}
+
 export const api = {
   organizations: {
     list: () => request<Organization[]>("/api/organizations"),
@@ -604,6 +701,15 @@ export const api = {
   },
   dashboard: {
     get: () => request<DashboardPayload>("/api/dashboard"),
+  },
+  accounting: {
+    profitAndLoss: (from?: string, to?: string) =>
+      request<ProfitAndLossPayload>(
+        withRange("/api/accounting/profit-and-loss", from, to),
+      ),
+    entries: (account: string, from: string, to: string) =>
+      request<BookEntriesReply>(entriesPath(account, from, to)),
+    entriesFor,
   },
   settings: {
     get: () => request<CompanySettings>("/api/settings"),
