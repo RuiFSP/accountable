@@ -22,6 +22,7 @@ import {
   type ProfitAndLossFigures,
   type ProfitAndLossPayload,
 } from "../../api/client";
+import { monthLabel } from "../../lib/charts";
 import { formatUsd, parseUsdToCents } from "../../lib/money";
 import {
   changeOf,
@@ -313,25 +314,16 @@ describe("the profit and loss page", () => {
     expect(read).toHaveBeenCalledWith(period.from, period.to);
     expect(read).toHaveBeenCalledWith(earlier.from, earlier.to);
 
-    // The chart draws its twelve months, labelled, above the statement.
+    // The chart draws its twelve months, labelled, above the statement —
+    // the months of the window this test asked for, so the assertion follows
+    // the clock the way every other one here and in the e2e does.
     expect(
       await screen.findByRole("heading", { name: "Profit and loss" }),
     ).toBeTruthy();
     await waitFor(() =>
-      expect(monthTicks()).toEqual([
-        "Dec",
-        "Jan",
-        "Feb",
-        "Mar",
-        "Apr",
-        "May",
-        "Jun",
-        "Jul",
-        "Aug",
-        "Sep",
-        "Oct",
-        "Nov",
-      ]),
+      expect(monthTicks()).toEqual(
+        monthsBetween(range.from, range.to).map(monthLabel),
+      ),
     );
     expect(
       screen.getByRole("heading", { name: `Statement for ${period.label}` }),

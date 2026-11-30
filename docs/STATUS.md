@@ -827,6 +827,14 @@ The `ui-check` subagent went over the pages this change adds or changes in the r
 - **Nothing else moved.** Fonts, surfaces, chart marks in both modes, money with its currency and the neutral copy (including the required profit-is-not-cash line) were all called clean; the checker's two unpicked observations — the three-decimal "+24.287 points" and the axis tick "$-15k" — have no brand or spec line behind them and stay as they are.
 - **Check after the fixes:** `npm run check:quick` exits 0 — **1143 unit tests (489 backend, 619 frontend, 35 script)**, backend coverage 98.25%, frontend 93.35% statements / 88.56% branches / 93.45% functions / 93.33% lines, gitleaks clean, Prettier/ESLint (the one pre-existing `DataTable.tsx` warning)/ruff/`ty` clean; `e2e/accounting.spec.ts` re-ran 7 of 7 with the two new assertions.
 
+## Profit and loss review fixes (2026-11-30)
+
+The review in this folder (`docs/changes/profit-and-loss/review.md`) reported one Important finding and three nits. The Important one is fixed; the three nits stand as reported, for the person.
+
+- **The chart's axis assertion was locked to November.** `ProfitAndLoss.test.tsx` asserted the twelve month labels as the literal list `["Dec", …, "Nov"]` while the rows come from `chartRange(new Date())` — the one expectation in the branch tied to a particular month, so `npm run check` could only have passed in November 2026 and would have gone red on 1 December. The expectation is now the months of the window the test itself asks for, `monthsBetween(range.from, range.to).map(monthLabel)` — the same helper the mock builds the payload from and the same label function the component draws with, so it holds on any date by construction, the way `e2e/accounting.spec.ts` already derives it.
+- **The three nits are not taken here**, each left for the person as the review frames them: the forward arrow can be stepped past today only by hand-editing `?kind=&on=` (the review calls it non-blocking, and clamping a future anchor is a behaviour change rather than a fix), and the two spec clauses — the period living in the query string under decision 14, and the margin opening the profit's entries under decision 15 — would add to `docs/specs/accounting.md`, which this change touches only with the person.
+- **Check:** `npm run check:quick` exits 0 — **1143 unit tests (489 backend, 619 frontend, 35 script)**, backend coverage 98.25%, frontend 93.35% statements / 88.56% branches / 93.45% functions / 93.33% lines, gitleaks clean, Prettier/ESLint (the one pre-existing `DataTable.tsx` warning)/ruff/`ty` clean.
+
 ## Not started
 
 - The rest of `docs/spec.md`'s Out of scope list: roles and permissions, a phone layout, AI features, integrations, currencies other than US dollars, reports beyond profit and loss, tags and custom fields, changing the pipeline stages, import/export, more than one tax rate, and the other items listed there.
