@@ -23,12 +23,32 @@ export default function Journal() {
   // Two filter changes can reach the page before it has re-rendered from the
   // first one, and setSearchParams builds each next string from the copy this
   // render saw — so the second would drop the first and bring back a filter the
-  // first had just cleared. Each write starts from the one before it, and an
-  // effect takes the copy back from the location once the location has caught
-  // up (AGENTS, URL state).
+  // first had just cleared. Each write therefore starts from the one before it,
+  // and the copy is taken back from the location only once the location has
+  // caught up with what was asked for, or when something else moved it — an
+  // effect for a location we have already written past must not put the copy
+  // back (AGENTS, URL state).
   const draft = useRef(searchParams);
+  const asked = useRef<string[]>([]);
   useEffect(() => {
-    draft.current = searchParams;
+    const here = searchParams.toString();
+    const waiting = asked.current;
+    if (waiting.length === 0) {
+      draft.current = searchParams;
+      return;
+    }
+    const at = waiting.indexOf(here);
+    if (at === waiting.length - 1) {
+      // The location is the last thing written: caught up.
+      waiting.length = 0;
+      draft.current = searchParams;
+    } else if (at < 0) {
+      // Something other than a write moved the location: a link, back, a panel.
+      waiting.length = 0;
+      draft.current = searchParams;
+    }
+    // Otherwise this is a write we have already written past landing late —
+    // the newest one is still on its way, so the draft stays where it is.
   }, [searchParams]);
 
   const query = useInfiniteQuery({
@@ -55,6 +75,7 @@ export default function Journal() {
       next.delete(key);
     }
     draft.current = next;
+    asked.current.push(next.toString());
     // Typing a search rewrites the line rather than stacking an entry in the
     // history behind it; a chosen filter is a place back can return to.
     setSearchParams(next, { replace: key === "q" });

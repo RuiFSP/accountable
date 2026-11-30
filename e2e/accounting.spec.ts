@@ -650,6 +650,11 @@ test("the account, the dates and the search each narrow the Journal", async ({
   expect(thisMonth.entries.length).toBeLessThan(everyEntry.entries.length);
   await page.getByLabel("From").fill(monthStart);
   await page.getByLabel("To").fill(today);
+  // Both dates are in the line and the account filter is gone: the page reads
+  // its filters from the URL, so the URL is what the counts below come from.
+  await expect(page).toHaveURL(new RegExp(`from=${monthStart}`));
+  await expect(page).toHaveURL(new RegExp(`to=${today}`));
+  await expect(page).not.toHaveURL(/account=/);
   await expect(page.locator(".entry")).toHaveCount(thisMonth.entries.length);
 
   // The search: the description or the document number, ignoring case.
