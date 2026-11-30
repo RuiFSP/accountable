@@ -28,6 +28,7 @@ import {
   periodOf,
   previousPeriod,
   totalFigureOf,
+  totalLabel,
   type Period,
   type PeriodKind,
   type ProfitFigure,
@@ -142,7 +143,7 @@ function DrillDown({
             ))}
           </ul>
           <p className="pl-entries-total">
-            Total {figureLabel(totalFigureOf(drill.figure))}{" "}
+            {totalLabel(drill.figure)}{" "}
             <span className="num">{formatUsd(drill.total)}</span>
           </p>
         </>

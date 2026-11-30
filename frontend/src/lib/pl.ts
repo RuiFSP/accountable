@@ -342,6 +342,14 @@ export function totalFigureOf(figure: ProfitFigure): ProfitFigure {
   return figure === "margin" ? "profit" : figure;
 }
 
+/** What the foot of a figure's list calls the figure it totals: "Total
+ * Revenue", "Total Profit" — and never "Total Total expenses", since that
+ * figure's name already says it is the total. */
+export function totalLabel(figure: ProfitFigure): string {
+  const label = figureLabel(totalFigureOf(figure));
+  return label.startsWith("Total ") ? label : `Total ${label}`;
+}
+
 /** What each segment of the period switch is called. */
 export const PERIOD_TITLES: Record<PeriodKind, string> = {
   month: "Month",

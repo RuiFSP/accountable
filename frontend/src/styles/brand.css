@@ -2651,7 +2651,8 @@ textarea:focus-visible {
 
 /* The statement itself: the line's name on the left, its amount and its
    change from the period before on the right, money in the mono the rest of
-   the app prints it in. */
+   the app prints it in. The group label heads the six categories, so it sits
+   on their left edge rather than out at the change column. */
 .pl-statement {
   width: 100%;
   border-collapse: collapse;
@@ -2682,9 +2683,11 @@ textarea:focus-visible {
 
 .pl-statement .pl-group td {
   padding-top: 14px;
+  padding-left: 20px;
   color: var(--color-ink-muted);
   font-size: 12.5px;
   font-weight: 600;
+  text-align: left;
   border-bottom: none;
 }
 

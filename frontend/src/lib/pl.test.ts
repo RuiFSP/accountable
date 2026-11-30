@@ -19,6 +19,7 @@ import {
   periodOf,
   previousPeriod,
   totalFigureOf,
+  totalLabel,
 } from "./pl";
 
 /** The page's own day for every period test: 15 November 2026. */
@@ -324,6 +325,18 @@ describe("totalFigureOf", () => {
     expect(totalFigureOf("Software")).toBe("Software");
     expect(totalFigureOf("expenses")).toBe("expenses");
     expect(totalFigureOf("profit")).toBe("profit");
+  });
+});
+
+describe("totalLabel", () => {
+  it("prefixes the total without stuttering on a figure already named one", () => {
+    expect(totalLabel("revenue")).toBe("Total Revenue");
+    expect(totalLabel("Software")).toBe("Total Software");
+    expect(totalLabel("profit")).toBe("Total Profit");
+    expect(totalLabel("margin")).toBe("Total Profit");
+    // "Total expenses" already says it is the total: never "Total Total
+    // expenses" (the ui-check finding on this change).
+    expect(totalLabel("expenses")).toBe("Total expenses");
   });
 });
 

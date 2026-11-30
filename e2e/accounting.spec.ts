@@ -218,6 +218,14 @@ test("the statement opens on the current month, its rows are the books' figures 
     Object.values(totals.expenses).reduce((sum, value) => sum + value, 0),
   ).toBe(totals.expenses_cents);
 
+  // The "Expenses" label heads its six rows from their left edge, not out at
+  // the change column (the ui-check finding on this change).
+  const group = page.locator(".pl-statement .pl-group td");
+  await expect(group).toHaveText("Expenses");
+  expect(await group.evaluate((cell) => getComputedStyle(cell).textAlign)).toBe(
+    "left",
+  );
+
   // The one line that says what the figures count.
   await expect(page.getByText(/profit is not the same as cash/)).toBeVisible();
 
@@ -378,6 +386,10 @@ test("clicking a figure lists exactly the entries behind it, linked to their rec
   expect(await dialogTotal(expensesDialog)).toBe(
     (await profit(request, month)).totals.expenses_cents,
   );
+  // The foot names the figure it totals once: never "Total Total expenses".
+  const foot = expensesDialog.locator(".pl-entries-total");
+  await expect(foot).toContainText("Total expenses");
+  await expect(foot).not.toContainText("Total Total");
 
   // ...and profit is those plus revenue's.
   await expensesDialog.getByRole("button", { name: "Close" }).click();
