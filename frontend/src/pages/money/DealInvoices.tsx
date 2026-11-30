@@ -107,6 +107,10 @@ function CreateInvoice({ deal, onCancel }: CreateInvoiceProps) {
     Promise.all([
       queryClient.invalidateQueries({ queryKey: ["invoices"] }),
       queryClient.invalidateQueries({ queryKey: ["deals"] }),
+      // Issuing an invoice posts its entry, so the Journal, the ledgers and
+      // the panels settle on what the server stored (AGENTS, every write
+      // settles on the server's copy).
+      queryClient.invalidateQueries({ queryKey: ["entries"] }),
     ]);
 
   const handleSave = async (lines: InvoiceLineInput[]) => {

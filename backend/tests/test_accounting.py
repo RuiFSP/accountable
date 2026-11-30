@@ -494,6 +494,50 @@ def test_pages_take_limit_and_offset_without_repeating_or_skipping(client, engin
     assert empty == {"entries": [], "has_more": False}
 
 
+def test_a_search_pages_over_its_matches_without_losing_or_repeating_one(
+    client, engine
+):
+    """The search and the page come from the same rows in SQL, so a match on
+    either side of a page boundary is found exactly once (plan risk 4)."""
+    with engine.begin() as connection:
+        for day in (1, 2, 3, 4):
+            posted = books.post(
+                connection,
+                entry_date=date(2026, 4, day),
+                event="issue_invoice",
+                record_kind="invoice",
+                record_id=INVOICE,
+                lines=books.issue_lines(1_000, 88, 1_088),
+                user=ALEX,
+            )
+            assert posted is not None
+
+    every = client.get(
+        "/api/accounting/entries", params={"q": "northwind", "limit": 200}
+    ).json()
+    matches = [entry["entry_id"] for entry in every["entries"]]
+    # The fixture's issue and its payment, plus these four: six matches, which
+    # is three pages of two.
+    assert len(matches) == 6
+    assert every["has_more"] is False
+
+    paged: list[int] = []
+    offset = 0
+    while True:
+        page = client.get(
+            "/api/accounting/entries",
+            params={"q": "northwind", "limit": 2, "offset": offset},
+        ).json()
+        paged += [entry["entry_id"] for entry in page["entries"]]
+        if not page["has_more"]:
+            break
+        offset += 2
+
+    # Every match once, in order: nothing skipped at a boundary and nothing
+    # repeated across one.
+    assert paged == matches
+
+
 def test_a_reversal_names_its_entry_and_the_cancelled_entry_says_reversed(
     client, engine
 ):
@@ -541,6 +585,63 @@ def test_every_entry_carries_its_records_label_and_path(client, engine):
         assert (entry["record_label"], entry["record_path"]) == (label, path), entry[
             "event"
         ]
+
+
+def test_a_deleted_record_leaves_its_entries_standing_without_it(client, engine):
+    """The record is gone and nothing about it is stored on the entry, so its
+    description, document number and link come back empty and the search
+    finds neither — the reversal marks and who posted it are what the entry
+    still says about itself (accounting decision 15)."""
+    organization = client.post(
+        "/api/organizations",
+        json={
+            "name": "Gone Supplies",
+            "website": None,
+            "industry": None,
+            "notes": None,
+        },
+    )
+    assert organization.status_code == 201, organization.text
+    created = client.post(
+        "/api/bills",
+        json={
+            "organization_id": organization.json()["id"],
+            "bill_number": "GONE-1",
+            "bill_date": "2026-03-01",
+            "due_date": None,
+            "category": "Other",
+            "amount_cents": 10_000,
+            "tax_cents": 0,
+            "notes": None,
+        },
+    )
+    assert created.status_code == 201, created.text
+    bill_id = created.json()["id"]
+
+    deleted = client.delete(f"/api/bills/{bill_id}")
+    assert deleted.status_code == 200, deleted.text
+
+    entries = client.get(
+        "/api/accounting/entries",
+        params={"record_kind": "bill", "record_id": bill_id},
+    ).json()["entries"]
+    assert [entry["event"] for entry in entries] == ["delete_bill", "add_bill"]
+    reversal, posted = entries
+    for entry in entries:
+        assert entry["description"] is None
+        assert entry["document_number"] is None
+        assert entry["record_label"] is None
+        assert entry["record_path"] is None
+        assert entry["debit_total_cents"] == entry["credit_total_cents"]
+    assert reversal["reverses_entry_id"] == posted["entry_id"]
+    assert posted["reversed_by"] == reversal["entry_id"]
+    assert posted["created_by"] is not None
+
+    # The search reads those same two empty columns, so neither the number
+    # the bill had nor the supplier it had can be found any more.
+    for needle in ("GONE-1", "Gone Supplies"):
+        found = client.get("/api/accounting/entries", params={"q": needle})
+        assert found.json()["entries"] == []
 
 
 def test_a_ledgers_running_balance_ends_at_the_balance_route(client, engine):
