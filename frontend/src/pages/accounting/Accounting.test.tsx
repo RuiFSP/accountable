@@ -1,5 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -22,12 +28,9 @@ async function signInForTests(): Promise<void> {
   vi.unstubAllGlobals();
 }
 
+// Profit and loss is the report itself, so only the three pages still to
+// come say plainly what they will show.
 const PAGES = [
-  {
-    path: "/accounting/profit-and-loss",
-    title: "Profit and loss",
-    willShow: "the revenue and the expenses over a period",
-  },
   {
     path: "/accounting/balance-sheet",
     title: "Balance sheet",
@@ -94,6 +97,27 @@ describe("the accounting section", () => {
     },
   );
 
+  it("shows profit and loss with no Coming soon line and makes its reads", async () => {
+    // The three reads leave fetch pending, so the assertion is the calls
+    // themselves: the chart's window, the period and the one before it.
+    const fetchSpy = vi.fn().mockReturnValue(new Promise(() => {}));
+    vi.stubGlobal("fetch", fetchSpy);
+
+    renderAt("/accounting/profit-and-loss");
+
+    expect(
+      screen.getByRole("heading", { name: "Profit and loss" }),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Coming soon/)).toBeNull();
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(3));
+    for (const [path] of fetchSpy.mock.calls) {
+      expect(path).toMatch(
+        /^\/api\/accounting\/profit-and-loss\?from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}$/,
+      );
+    }
+    vi.unstubAllGlobals();
+  });
+
   it("opens profit and loss for an unknown accounting path", () => {
     renderAt("/accounting/nowhere");
 
@@ -106,7 +130,7 @@ describe("the accounting section", () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);
 
-    for (const path of ["/accounting", ...PAGES.map((page) => page.path)]) {
+    for (const path of PAGES.map((page) => page.path)) {
       renderAt(path);
       cleanup();
     }

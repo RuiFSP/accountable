@@ -561,3 +561,112 @@ describe("api client search", () => {
     ]);
   });
 });
+
+describe("api client accounting", () => {
+  const from = "2026-11-01";
+  const to = "2026-11-30";
+  const figures = {
+    from,
+    to,
+    months: [],
+    totals: {
+      revenue_cents: 0,
+      expenses: {
+        Software: 0,
+        Contractors: 0,
+        Travel: 0,
+        Office: 0,
+        Marketing: 0,
+        Other: 0,
+      },
+      expenses_cents: 0,
+      profit_cents: 0,
+      margin_thousandths: null,
+    },
+  };
+
+  function entriesReply(account: string, entries: unknown[]) {
+    return { account, from, to, entries };
+  }
+
+  it("puts the range on the profit and loss path", async () => {
+    const fetchMock = stubFetch(figures);
+
+    await api.accounting.profitAndLoss(from, to);
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/accounting/profit-and-loss?from=${from}&to=${to}`,
+      { headers: { Accept: "application/json" } },
+    );
+  });
+
+  it("asks the profit and loss route for its own default with no range", async () => {
+    const fetchMock = stubFetch(figures);
+
+    await api.accounting.profitAndLoss();
+
+    expect(fetchMock).toHaveBeenCalledWith("/api/accounting/profit-and-loss", {
+      headers: { Accept: "application/json" },
+    });
+  });
+
+  it("puts the account and the range on the entries path", async () => {
+    const fetchMock = stubFetch(entriesReply("revenue", []));
+
+    await api.accounting.entries("expense_software", from, to);
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/accounting/entries?account=expense_software&from=${from}&to=${to}`,
+      { headers: { Accept: "application/json" } },
+    );
+  });
+
+  it("calls the entries route once per account and returns the rows date then entry", async () => {
+    const replies: Record<string, unknown> = {
+      [`/api/accounting/entries?account=revenue&from=${from}&to=${to}`]:
+        entriesReply("revenue", [
+          { entry_id: 7, entry_date: "2026-11-12", event: "issue_invoice" },
+          { entry_id: 3, entry_date: "2026-11-05", event: "issue_invoice" },
+        ]),
+      [`/api/accounting/entries?account=expense_software&from=${from}&to=${to}`]:
+        entriesReply("expense_software", [
+          { entry_id: 4, entry_date: "2026-11-05", event: "add_bill" },
+        ]),
+    };
+    const fetchMock = vi.fn((url: string) =>
+      Promise.resolve({ ok: true, json: async () => replies[url] }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const rows = await api.accounting.entriesFor(
+      ["revenue", "expense_software"],
+      from,
+      to,
+    );
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(
+      rows.map((row) => [row.entry_date, row.entry_id, row.account]),
+    ).toEqual([
+      ["2026-11-05", 3, "revenue"],
+      ["2026-11-05", 4, "expense_software"],
+      ["2026-11-12", 7, "revenue"],
+    ]);
+  });
+
+  it("fails the whole list when one account's route refuses", async () => {
+    const fetchMock = vi.fn((url: string) =>
+      url.includes("expense_software")
+        ? Promise.resolve({ ok: false, status: 500, json: async () => ({}) })
+        : Promise.resolve({
+            ok: true,
+            json: async () => entriesReply("revenue", []),
+          }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      api.accounting.entriesFor(["revenue", "expense_software"], from, to),
+    ).rejects.toThrow("/api/accounting/entries?account=expense_software");
+  });
+});

@@ -1,5 +1,6 @@
-"""The books' figures for the reports to come: any account's balance on a
-given date, its totals month by month, and the entries behind any figure.
+"""The books' figures for the reports: any account's balance on a given date,
+its totals month by month, the entries behind any figure, and the profit and
+loss figures for a range.
 
 The routes only read — nothing posts, changes or deletes an entry by hand —
 and every entry they return carries the record's kind and id, so a figure can
@@ -61,3 +62,15 @@ def account_entries(
     with db.get_engine().connect() as connection:
         rows = books.entries_in_range(connection, account, start, end)
     return {"account": account, "from": start, "to": end, "entries": rows}
+
+
+@router.get("/profit-and-loss")
+def account_profit_and_loss(
+    from_: date | None = Query(default=None, alias="from"),
+    to: date | None = None,
+) -> dict:
+    """The revenue, expenses by category, profit and margin for each month in
+    the range and for the range as a whole, defaulting to the last twelve."""
+    start, end = _range(from_, to)
+    with db.get_engine().connect() as connection:
+        return books.profit_and_loss(connection, start, end)
