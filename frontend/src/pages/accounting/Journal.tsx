@@ -1,4 +1,5 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { accountingApi, PAGE_SIZE } from "../../api/accounting";
@@ -19,6 +20,17 @@ export default function Journal() {
   const to = searchParams.get("to") ?? "";
   const q = searchParams.get("q") ?? "";
 
+  // Two filter changes can reach the page before it has re-rendered from the
+  // first one, and setSearchParams builds each next string from the copy this
+  // render saw — so the second would drop the first and bring back a filter the
+  // first had just cleared. Each write starts from the one before it, and an
+  // effect takes the copy back from the location once the location has caught
+  // up (AGENTS, URL state).
+  const draft = useRef(searchParams);
+  useEffect(() => {
+    draft.current = searchParams;
+  }, [searchParams]);
+
   const query = useInfiniteQuery({
     queryKey: ["entries", "journal", { account, from, to, q }],
     queryFn: ({ pageParam }) =>
@@ -36,12 +48,13 @@ export default function Journal() {
   });
 
   const setFilter = (key: string, value: string) => {
-    const next = new URLSearchParams(searchParams);
+    const next = new URLSearchParams(draft.current);
     if (value) {
       next.set(key, value);
     } else {
       next.delete(key);
     }
+    draft.current = next;
     // Typing a search rewrites the line rather than stacking an entry in the
     // history behind it; a chosen filter is a place back can return to.
     setSearchParams(next, { replace: key === "q" });

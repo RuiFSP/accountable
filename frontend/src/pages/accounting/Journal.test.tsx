@@ -194,6 +194,33 @@ describe("the Journal", () => {
     );
   });
 
+  it("keeps both when two filters change before the page re-renders", async () => {
+    const mocked = vi
+      .fn()
+      .mockResolvedValue(reply({ entries: [], has_more: false }));
+    vi.stubGlobal("fetch", mocked);
+
+    const { router } = renderJournal("/accounting/journal?account=receivable");
+    await waitFor(() => expect(mocked).toHaveBeenCalledTimes(1));
+
+    // Both changes in one tick, the way two filter controls used in quick
+    // succession reach the page: the second must not be built from the copy of
+    // the query string the first one started from, or it drops what the first
+    // wrote and brings back the account this one just cleared.
+    await act(async () => {
+      fireEvent.change(screen.getByRole("combobox", { name: "Account" }), {
+        target: { value: "" },
+      });
+      fireEvent.change(screen.getByLabelText("From"), {
+        target: { value: "2026-11-01" },
+      });
+    });
+
+    await waitFor(() =>
+      expect(router.state.location.search).toBe("?from=2026-11-01"),
+    );
+  });
+
   it("shows the entries newest first, as the reply sends them", async () => {
     const mocked = vi
       .fn()

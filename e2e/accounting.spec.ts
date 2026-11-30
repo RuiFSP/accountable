@@ -633,14 +633,14 @@ test("the account, the dates and the search each narrow the Journal", async ({
   // The account: the entries that touch it, whole with every line of them.
   const receivable = await entries(request, { account: "receivable" });
   expect(receivable.entries.length).toBeGreaterThan(0);
-  await page.getByLabel("Account").selectOption("receivable");
+  await page.getByLabel("Account", { exact: true }).selectOption("receivable");
   await expect(page.locator(".entry")).toHaveCount(receivable.entries.length);
   await expect(page.locator(".entry", { hasText: "Receivable" })).toHaveCount(
     receivable.entries.length,
   );
 
   // The dates: this month of the sample, which is not all of it.
-  await page.getByLabel("Account").selectOption("");
+  await page.getByLabel("Account", { exact: true }).selectOption("");
   const now = new Date();
   const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
   const today = isoDaysFromNow(0);
