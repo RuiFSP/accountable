@@ -1,4 +1,5 @@
-// Where a test run's ports are, and how many runs this computer lets go at once.
+// Where a test run's ports are, which coverage file it writes, and how many
+// runs this computer lets go at once.
 //
 // A run holds a slot by listening on the slot's port, and the slot reserves the
 // web and API ports its servers use. The operating system frees them when the
@@ -59,4 +60,15 @@ export function portIsFree(port, host = HOST) {
     server.once("error", (error) => resolve(error.code !== "EADDRINUSE"));
     server.listen(port, host, () => server.close(() => resolve(true)));
   });
+}
+
+/**
+ * The coverage data file a run in this slot writes (COVERAGE_FILE).
+ * pytest-cov writes one SQLite file per directory and re-reads it to report,
+ * so two runs sharing a directory corrupted each other's file and both failed
+ * fail-under with 0%. The name starts with `.coverage.`, which .gitignore
+ * already covers, so the file never shows up in git status.
+ */
+export function coverageFileFor(slot) {
+  return `.coverage.${String(slot + 1)}`;
 }

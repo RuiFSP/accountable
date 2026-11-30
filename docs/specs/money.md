@@ -7,6 +7,6 @@
 
 Points this spec fixes:
 
-1. **One section, three tabs.** The top bar links to Money, not to three separate sections, so the bar keeps seven links. The tabs are links with their own addresses, in the top bar's pill style. The current tab is marked, and an unknown tab opens Quotes.
+1. **One section, three tabs.** The top bar links to Money, not to three separate sections, so the bar keeps eight links in all, with [Accounting](accounting.md) as the eighth. The tabs are links with their own addresses, in the top bar's pill style. The current tab is marked, and an unknown tab opens Quotes.
 2. **Each area owns its tab.** Each change replaces only its own tab's page, including any detail pages underneath it: the quotes change replaced the Quotes tab and the quote pages below it, the invoices change replaced the Invoices tab, list and detail pages included, and the bills change replaced the Bills tab. `Money.tsx` holds the tab strip and the shared address; it never renders one area's records itself.
 3. **All three tabs are live.** The Bills tab at `/money/bills` is the bills area's page: its table, the add and edit dialog and the row actions. The Quotes and Invoices tabs are their areas' pages too.

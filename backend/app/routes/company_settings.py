@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
 
-from app import auth, db, documents, images, tax
+from app import auth, books, db, documents, images, tax
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
@@ -163,6 +163,22 @@ def get_settings() -> dict:
         return _as_reply(documents.current_settings(connection))
 
 
+def _locked_settings(connection) -> dict:
+    """The settings row, after taking it for this transaction.
+
+    The same no-op-update lock `_locked_bill` takes: the row is held until
+    this transaction ends, so the pair the opening entry is decided from —
+    whether it changed, and from what — is the pair the row holds now rather
+    than one read before another save wrote.
+    """
+    connection.execute(
+        db.company_settings.update()
+        .where(db.company_settings.c.id == 1)
+        .values(updated_by=db.company_settings.c.updated_by)
+    )
+    return documents.current_settings(connection)
+
+
 @router.put("")
 def save_settings(
     payload: CompanySettingsIn, user: str = Depends(auth.current_user)
@@ -170,7 +186,7 @@ def save_settings(
     """Replace every setting, crediting the user only when a stored value differs."""
     values = _checked(payload)
     with db.get_engine().begin() as connection:
-        existing = documents.current_settings(connection)
+        existing = _locked_settings(connection)
         if any(existing[name] != value for name, value in values.items()):
             values["updated_by"] = user
             values["updated_at"] = datetime.now(UTC).replace(tzinfo=None)
@@ -179,7 +195,38 @@ def save_settings(
                 .where(db.company_settings.c.id == 1)
                 .values(**values)
             )
+            _post_opening(connection, existing, values, user)
         return _as_reply(documents.current_settings(connection))
+
+
+def _post_opening(connection, existing: dict, values: dict, user: str) -> None:
+    """The opening pair's entry: set, changed or cleared.
+
+    A pair left alone posts nothing, and so does a save that only moved some
+    other field; a changed pair reverses the entry that stands — on its own
+    day — and posts the new one on the new day, and a cleared pair only
+    reverses.
+    """
+    was = (existing["opening_balance_cents"], existing["opening_balance_date"])
+    now = (values["opening_balance_cents"], values["opening_balance_date"])
+    if was == now:
+        return
+    if was[0] is not None and was[1] is not None:
+        posted = books.standing_entry(
+            connection, "settings", existing["id"], ("opening_balance",)
+        )
+        if posted is not None:
+            books.reverse(connection, posted, event="opening_balance", user=user)
+    if now[0] is not None and now[1] is not None:
+        books.post(
+            connection,
+            entry_date=now[1],
+            event="opening_balance",
+            record_kind="settings",
+            record_id=existing["id"],
+            lines=books.opening_lines(now[0]),
+            user=user,
+        )
 
 
 @router.get("/logo")

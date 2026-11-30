@@ -26,6 +26,11 @@ const sections = [
   "/products",
   "/pipeline",
   "/money",
+  "/accounting",
+  "/accounting/profit-and-loss",
+  "/accounting/balance-sheet",
+  "/accounting/journal",
+  "/accounting/aged-balances",
   "/money/quotes",
   "/money/invoices",
   "/money/bills",
@@ -51,14 +56,14 @@ function panelOf(page: Page, path: string) {
     : page.locator(".panel").first();
 }
 
-test("the top bar links to the seven sections and fits at 1024px", async ({
+test("the top bar links to the eight sections and fits at 1024px", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1024, height: 768 });
   await page.goto("/");
 
   const links = page.getByRole("navigation").getByRole("link");
-  await expect(links).toHaveCount(7);
+  await expect(links).toHaveCount(8);
   await expect(page.getByRole("link", { name: "Money" })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Search" })).toBeVisible();
   await expect(page.getByRole("button", { name: "New deal" })).toBeVisible();

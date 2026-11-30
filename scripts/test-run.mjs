@@ -14,7 +14,7 @@
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { MAX_RUNS, portsFor } from "./test-plan.mjs";
+import { MAX_RUNS, coverageFileFor, portsFor } from "./test-plan.mjs";
 import { joinTestRuns, whyWaiting } from "./test-runs.mjs";
 
 const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -60,6 +60,9 @@ async function main() {
       ACCOUNTABLE_TEST_SLOT: String(run.slot),
       ACCOUNTABLE_API_PORT: String(ports.apiPort),
       ACCOUNTABLE_WEB_PORT: String(ports.webPort),
+      // Each run writes its own coverage file: two runs at once in one
+      // directory used to share .coverage and corrupt each other's report.
+      COVERAGE_FILE: coverageFileFor(run.slot),
     };
   }
 

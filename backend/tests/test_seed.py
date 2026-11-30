@@ -2,7 +2,7 @@ from collections import Counter, defaultdict
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
-from app import auth, db, documents, images, invoice_state, seed, stats
+from app import auth, cashflow, db, documents, images, invoice_state, seed, stats
 from app import months as month_buckets
 from sqlalchemy import create_engine, func, inspect, select
 
@@ -33,6 +33,8 @@ def _counts(engine) -> dict[str, int]:
                 db.quotes,
                 db.quote_lines,
                 db.bills,
+                db.journal_entries,
+                db.journal_lines,
             )
         }
 
@@ -53,6 +55,8 @@ def test_schema_has_the_tables(engine):
         "payments",
         "quotes",
         "quote_lines",
+        "journal_entries",
+        "journal_lines",
     }
 
 
@@ -215,6 +219,22 @@ def test_schema_fields_match_the_data_model(engine):
         "method",
         "reference",
         "created_by",
+    ]
+    assert [column["name"] for column in columns("journal_entries")] == [
+        "id",
+        "entry_date",
+        "event",
+        "record_kind",
+        "record_id",
+        "reverses_entry_id",
+        "created_by",
+    ]
+    assert [column["name"] for column in columns("journal_lines")] == [
+        "id",
+        "entry_id",
+        "account",
+        "debit_cents",
+        "credit_cents",
     ]
 
 
@@ -1107,3 +1127,170 @@ def test_the_next_invoice_number_is_not_one_the_seed_already_gave(engine):
 
     assert len(numbers) == 10
     assert sorted(numbers)[-1] == f"INV-{counter:04d}"
+
+
+def _entries(connection, record_kind: str, record_id: int) -> list[dict]:
+    """Every entry posted for one record, oldest first."""
+    return [
+        dict(row)
+        for row in connection.execute(
+            select(db.journal_entries)
+            .where(
+                db.journal_entries.c.record_kind == record_kind,
+                db.journal_entries.c.record_id == record_id,
+            )
+            .order_by(db.journal_entries.c.id)
+        ).mappings()
+    ]
+
+
+def _legs(connection, entry_id: int) -> set[tuple]:
+    """One entry's lines as (account, debit, credit), either side empty."""
+    return {
+        (account, debit, credit)
+        for account, debit, credit in connection.execute(
+            select(
+                db.journal_lines.c.account,
+                db.journal_lines.c.debit_cents,
+                db.journal_lines.c.credit_cents,
+            ).where(db.journal_lines.c.entry_id == entry_id)
+        ).all()
+    }
+
+
+def _expected_bill_legs(bill: dict) -> set[tuple]:
+    """A bill's own entry: its category's expense account and Payable."""
+    account = f"expense_{bill['category'].lower()}"
+    return {
+        (account, bill["total_cents"], None),
+        ("payable", None, bill["total_cents"]),
+    }
+
+
+def test_every_sample_invoice_payment_and_bill_carries_its_entry(engine):
+    """The books start complete: every money record in the sample posted its
+    entry as it was inserted, on the record's own date and in the name of the
+    teammate the record was added by."""
+    seed.ensure_seeded(engine)
+
+    with engine.connect() as conn:
+        invoices = [dict(row) for row in conn.execute(select(db.invoices)).mappings()]
+        payments = [dict(row) for row in conn.execute(select(db.payments)).mappings()]
+        bills = [dict(row) for row in conn.execute(select(db.bills)).mappings()]
+
+        issued = [invoice for invoice in invoices if invoice["status"] == "issued"]
+        assert issued  # something to count
+        for invoice in issued:
+            [entry] = _entries(conn, "invoice", invoice["id"])
+            assert entry["event"] == "issue_invoice"
+            assert entry["entry_date"] == invoice["issue_date"]
+            assert entry["created_by"] == invoice["created_by"]
+            assert entry["reverses_entry_id"] is None
+            assert _legs(conn, entry["id"]) == {
+                ("receivable", invoice["total_cents"], None),
+                ("revenue", None, invoice["subtotal_cents"]),
+                ("tax_payable", None, invoice["tax_cents"]),
+            }
+
+        assert payments  # something to count
+        for payment in payments:
+            [entry] = _entries(conn, "payment", payment["id"])
+            assert entry["event"] == "record_payment"
+            assert entry["entry_date"] == payment["paid_on"]
+            assert entry["created_by"] == payment["created_by"]
+            assert _legs(conn, entry["id"]) == {
+                ("cash", payment["amount_cents"], None),
+                ("receivable", None, payment["amount_cents"]),
+            }
+
+        paid = [bill for bill in bills if bill["paid_date"] is not None]
+        assert paid  # something to count
+        for bill in paid:
+            entries = _entries(conn, "bill", bill["id"])
+            assert [entry["event"] for entry in entries] == ["add_bill", "pay_bill"]
+            [billed, settled] = entries
+            assert billed["entry_date"] == bill["bill_date"]
+            assert settled["entry_date"] == bill["paid_date"]
+            assert billed["created_by"] == bill["created_by"]
+            assert _legs(conn, billed["id"]) == _expected_bill_legs(bill)
+            assert _legs(conn, settled["id"]) == {
+                ("payable", bill["total_cents"], None),
+                ("cash", None, bill["total_cents"]),
+            }
+
+
+def test_sample_drafts_and_unpaid_bills_carry_only_the_entries_they_should(engine):
+    """A draft invoice posts nothing and an unpaid bill posts no cash: only
+    the records that moved money have entries, and none has a second one."""
+    seed.ensure_seeded(engine)
+
+    with engine.connect() as conn:
+        invoices = [dict(row) for row in conn.execute(select(db.invoices)).mappings()]
+        bills = [dict(row) for row in conn.execute(select(db.bills)).mappings()]
+
+        drafts = [invoice for invoice in invoices if invoice["status"] != "issued"]
+        assert drafts  # something to count
+        for invoice in drafts:
+            assert _entries(conn, "invoice", invoice["id"]) == []
+
+        unpaid = [bill for bill in bills if bill["paid_date"] is None]
+        assert unpaid  # something to count
+        for bill in unpaid:
+            [entry] = _entries(conn, "bill", bill["id"])
+            assert entry["event"] == "add_bill"
+            assert entry["entry_date"] == bill["bill_date"]
+            assert _legs(conn, entry["id"]) == _expected_bill_legs(bill)
+
+
+def test_the_sample_opening_pair_carries_its_entry(engine):
+    """The opening cash balance posts Cash against Owner's equity on its own
+    day, credited to whoever last changed the settings."""
+    seed.ensure_seeded(engine)
+
+    with engine.connect() as conn:
+        settings = conn.execute(select(db.company_settings)).mappings().one()
+        [entry] = _entries(conn, "settings", settings["id"])
+        legs = _legs(conn, entry["id"])
+        expected_cents = settings["opening_balance_cents"]
+        recorded_on = settings["opening_balance_date"]
+        recorded_by = settings["updated_by"]
+
+    assert entry["event"] == "opening_balance"
+    assert entry["entry_date"] == recorded_on
+    assert entry["created_by"] == recorded_by
+    assert entry["reverses_entry_id"] is None
+    assert legs == {
+        ("cash", expected_cents, None),
+        ("owners_equity", None, expected_cents),
+    }
+
+
+def test_the_books_cash_equals_the_cash_flow_charts_balance_today(engine):
+    """Criterion 4: on a fresh sample, the ledger's Cash today is the balance
+    the cash flow chart shows for today. One seed, one clock — the seed's own
+    `date.today()` — behind both figures, so they cannot disagree or flip at
+    midnight between them."""
+    seed.ensure_seeded(engine)
+    today = date.today()
+
+    with engine.connect() as conn:
+        chart = cashflow.summary(conn, today)
+        debits, credits = conn.execute(
+            select(
+                func.coalesce(func.sum(db.journal_lines.c.debit_cents), 0),
+                func.coalesce(func.sum(db.journal_lines.c.credit_cents), 0),
+            )
+            .select_from(
+                db.journal_lines.join(
+                    db.journal_entries,
+                    db.journal_lines.c.entry_id == db.journal_entries.c.id,
+                )
+            )
+            .where(
+                db.journal_lines.c.account == "cash",
+                db.journal_entries.c.entry_date <= today,
+            )
+        ).one()
+
+    assert chart["today_cents"] is not None
+    assert int(debits) - int(credits) == chart["today_cents"]

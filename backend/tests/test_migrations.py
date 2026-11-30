@@ -1,3 +1,5 @@
+from datetime import date
+
 import pytest
 from alembic import command
 from alembic.config import Config
@@ -5,6 +7,12 @@ from alembic.script import ScriptDirectory
 from app import db
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.exc import IntegrityError
+from test_books_checks import (
+    assert_every_entry_balances,
+    assert_payable_equals_the_unpaid_bills,
+    assert_receivable_equals_what_the_invoices_say_is_still_owed,
+    assert_the_books_balance,
+)
 
 RECORD_TABLES = (
     "organizations",
@@ -371,6 +379,186 @@ def test_a_0010_database_upgrades_to_0011_keeping_its_rows_with_no_opening_balan
     assert row == ("Earlier Co", None, None)
 
 
+def _money_records(connection) -> None:
+    """A 0012 database holding every kind of record the backfill posts: an
+    issued invoice, a void one and a draft, a payment against the issued one, a
+    paid bill and an unpaid one, and the settings' opening pair."""
+    connection.execute(text("INSERT INTO organizations (name) VALUES ('Keep Me')"))
+    connection.execute(
+        text(
+            "INSERT INTO invoices (deal_id, organization_id, status, issue_date, "
+            "subtotal_cents, tax_label, tax_rate_thousandths, tax_cents, "
+            "total_cents, created_by, updated_by) VALUES "
+            "(1, 1, 'issued', '2026-05-04', 100000, 'Sales tax', 8875, 8875, "
+            "108875, 'sam@brightloop.example', 'sam@brightloop.example')"
+        )
+    )
+    connection.execute(
+        text(
+            "INSERT INTO invoices (deal_id, organization_id, status, issue_date, "
+            "subtotal_cents, tax_cents, total_cents, created_by) VALUES "
+            "(1, 1, 'void', '2026-05-05', 50000, 4438, 54438, "
+            "'sam@brightloop.example')"
+        )
+    )
+    connection.execute(
+        text(
+            "INSERT INTO invoices (deal_id, organization_id, status, "
+            "subtotal_cents, created_by) VALUES "
+            "(2, 1, 'draft', 120000, 'sam@brightloop.example')"
+        )
+    )
+    connection.execute(
+        text(
+            "INSERT INTO payments (invoice_id, paid_on, amount_cents, method, "
+            "created_by) VALUES (1, '2026-06-01', 40000, 'card', "
+            "'priya@brightloop.example')"
+        )
+    )
+    connection.execute(
+        text(
+            "INSERT INTO bills (organization_id, bill_number, bill_date, "
+            "due_date, category, amount_cents, tax_cents, total_cents, "
+            "paid_date, created_by) VALUES "
+            "(1, 'KS-001', '2026-04-02', '2026-05-02', 'Software', 49000, "
+            "3920, 52920, '2026-04-08', 'alex@brightloop.example')"
+        )
+    )
+    connection.execute(
+        text(
+            "INSERT INTO bills (organization_id, bill_number, bill_date, "
+            "due_date, category, amount_cents, tax_cents, total_cents, "
+            "created_by) VALUES "
+            "(1, 'KS-002', '2026-07-09', '2026-08-08', 'Travel', 64000, "
+            "5120, 69120, 'alex@brightloop.example')"
+        )
+    )
+    connection.execute(
+        text(
+            "INSERT INTO company_settings (id, name, tax_rate_thousandths, "
+            "payment_terms_days, invoice_design, accent_color, "
+            "opening_balance_cents, opening_balance_date, updated_by, "
+            "updated_at) VALUES (1, 'Earlier Co', 8875, 30, 'classic', "
+            "'#073B4C', 2500000, '2026-01-01', 'priya@brightloop.example', "
+            "'2026-01-01 09:00:00')"
+        )
+    )
+
+
+def _entries(connection, record_kind: str, record_id: int) -> list[dict]:
+    stmt = (
+        db.journal_entries.select()
+        .where(
+            db.journal_entries.c.record_kind == record_kind,
+            db.journal_entries.c.record_id == record_id,
+        )
+        .order_by(db.journal_entries.c.id)
+    )
+    return [dict(row) for row in connection.execute(stmt).mappings()]
+
+
+def _legs(connection, entry_id: int) -> set[tuple]:
+    stmt = db.journal_lines.select().where(db.journal_lines.c.entry_id == entry_id)
+    return {
+        (row["account"], row["debit_cents"], row["credit_cents"])
+        for row in connection.execute(stmt).mappings()
+    }
+
+
+def test_a_0012_database_with_records_upgrades_to_0013_posting_the_books():
+    """The backfill gives the records already there their entries with the
+    dates, accounts and attribution the rows themselves carry, and the four
+    checks hold on the result. A void invoice and a draft post nothing."""
+    engine = create_engine("sqlite:///:memory:")
+    with engine.connect() as connection:
+        command.upgrade(alembic_config(connection=connection), "0012")
+    with engine.begin() as connection:
+        _money_records(connection)
+
+    db.prepare(engine)
+
+    with engine.connect() as connection:
+        assert (
+            connection.execute(text("SELECT version_num FROM alembic_version")).scalar()
+            == head_revision()
+        )
+        for table, kept in (
+            ("organizations", 1),
+            ("invoices", 3),
+            ("payments", 1),
+            ("bills", 2),
+            ("company_settings", 1),
+        ):
+            assert (
+                connection.execute(text(f"SELECT COUNT(*) FROM {table}")).scalar()
+                == kept
+            )
+
+        assert_every_entry_balances(connection)
+        assert_the_books_balance(connection)
+        assert_receivable_equals_what_the_invoices_say_is_still_owed(connection)
+        assert_payable_equals_the_unpaid_bills(connection)
+
+        [issue] = _entries(connection, "invoice", 1)
+        assert issue["event"] == "issue_invoice"
+        assert issue["entry_date"] == date(2026, 5, 4)
+        assert issue["created_by"] == "sam@brightloop.example"
+        assert issue["reverses_entry_id"] is None
+        assert _legs(connection, issue["id"]) == {
+            ("receivable", 108875, None),
+            ("revenue", None, 100000),
+            ("tax_payable", None, 8875),
+        }
+        # The void one nets to nothing and the draft never moved money.
+        assert _entries(connection, "invoice", 2) == []
+        assert _entries(connection, "invoice", 3) == []
+
+        [payment] = _entries(connection, "payment", 1)
+        assert payment["event"] == "record_payment"
+        assert payment["entry_date"] == date(2026, 6, 1)
+        assert payment["created_by"] == "priya@brightloop.example"
+        assert _legs(connection, payment["id"]) == {
+            ("cash", 40000, None),
+            ("receivable", None, 40000),
+        }
+
+        paid, waiting = _entries(connection, "bill", 1), _entries(connection, "bill", 2)
+        assert [entry["event"] for entry in paid] == ["add_bill", "pay_bill"]
+        assert paid[0]["entry_date"] == date(2026, 4, 2)
+        assert paid[1]["entry_date"] == date(2026, 4, 8)
+        assert {entry["created_by"] for entry in paid} == {"alex@brightloop.example"}
+        assert _legs(connection, paid[0]["id"]) == {
+            ("expense_software", 52920, None),
+            ("payable", None, 52920),
+        }
+        assert _legs(connection, paid[1]["id"]) == {
+            ("payable", 52920, None),
+            ("cash", None, 52920),
+        }
+        assert [entry["event"] for entry in waiting] == ["add_bill"]
+        assert waiting[0]["entry_date"] == date(2026, 7, 9)
+        assert _legs(connection, waiting[0]["id"]) == {
+            ("expense_travel", 69120, None),
+            ("payable", None, 69120),
+        }
+
+        [opening] = _entries(connection, "settings", 1)
+        assert opening["event"] == "opening_balance"
+        assert opening["entry_date"] == date(2026, 1, 1)
+        assert opening["created_by"] == "priya@brightloop.example"
+        assert _legs(connection, opening["id"]) == {
+            ("cash", 2500000, None),
+            ("owners_equity", None, 2500000),
+        }
+
+        # Six entries: the issued invoice, the payment, the paid bill's two,
+        # the waiting bill's one and the opening pair.
+        total = connection.execute(
+            text("SELECT COUNT(*) FROM journal_entries")
+        ).scalar()
+        assert total == 6
+
+
 def test_the_migrations_have_one_head():
     script = ScriptDirectory.from_config(alembic_config())
     assert len(script.get_heads()) == 1
@@ -432,22 +620,31 @@ def test_a_0011_database_upgrades_to_0012_keeping_its_rows():
     ]
 
 
-def test_an_unversioned_0011_schema_stamps_0011_and_a_full_one_stamps_0012():
-    engine = create_engine("sqlite:///:memory:")
-    with engine.connect() as connection:
+def test_an_unversioned_schema_stamps_the_revision_its_tables_match():
+    at_0011 = create_engine("sqlite:///:memory:")
+    with at_0011.connect() as connection:
         command.upgrade(alembic_config(connection=connection), "0011")
-    with engine.begin() as connection:
+    with at_0011.begin() as connection:
+        connection.execute(text("DROP TABLE alembic_version"))
+        insert_one_of_each(connection)
+    at_0012 = create_engine("sqlite:///:memory:")
+    with at_0012.connect() as connection:
+        command.upgrade(alembic_config(connection=connection), "0012")
+    with at_0012.begin() as connection:
         connection.execute(text("DROP TABLE alembic_version"))
         insert_one_of_each(connection)
     current = create_engine("sqlite:///:memory:")
     db.metadata.create_all(current)
 
-    assert db._unversioned_revision(engine) == "0011"
-    assert db._unversioned_revision(current) == "0012"
+    # A schema carrying the books is at 0013 whatever else it carries, and one
+    # without them stamps 0012 rather than skipping the migration it needs.
+    assert db._unversioned_revision(at_0011) == "0011"
+    assert db._unversioned_revision(at_0012) == "0012"
+    assert db._unversioned_revision(current) == "0013"
 
     # The stamp is where the upgrade starts, so the row above still gets there.
-    db.prepare(engine)
-    with engine.connect() as connection:
+    db.prepare(at_0011)
+    with at_0011.connect() as connection:
         assert (
             connection.execute(text("SELECT version_num FROM alembic_version")).scalar()
             == head_revision()
@@ -551,3 +748,30 @@ def test_postgres_offline_sql_adds_the_tables_the_columns_and_row_level_security
     ):
         assert f"\n    {column} " in created_bills
     assert "REFERENCES organizations (id)" in created_bills
+    # The books: both tables with their columns and the entry a reversal names.
+    assert "CREATE TABLE journal_entries" in sql
+    created_entries = sql[
+        sql.index("CREATE TABLE journal_entries") : sql.index(
+            "ALTER TABLE journal_entries ENABLE ROW LEVEL SECURITY"
+        )
+    ]
+    for column in (
+        "entry_date",
+        "event",
+        "record_kind",
+        "record_id",
+        "reverses_entry_id",
+        "created_by",
+    ):
+        assert f"\n    {column} " in created_entries
+    assert "REFERENCES journal_entries (id)" in created_entries
+    assert "CREATE TABLE journal_lines" in sql
+    created_lines = sql[
+        sql.index("CREATE TABLE journal_lines") : sql.index(
+            "ALTER TABLE journal_lines ENABLE ROW LEVEL SECURITY"
+        )
+    ]
+    for column in ("entry_id", "account", "debit_cents", "credit_cents"):
+        assert f"\n    {column} " in created_lines
+    # The backfill is data, so it is absent from the rendered SQL.
+    assert "INSERT INTO journal_entries" not in sql

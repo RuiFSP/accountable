@@ -36,6 +36,7 @@ test("every sampled API route refuses without a token", async ({ page }) => {
     "/api/dashboard",
     "/api/settings",
     "/api/bills",
+    "/api/accounting/balance",
   ];
   for (const path of sample) {
     const reply = await page.evaluate(async (route) => {
