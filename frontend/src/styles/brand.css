@@ -227,11 +227,12 @@ a {
    bar tightens before the search box is squeezed out. */
 @media (max-width: 1180px) {
   .topbar {
-    gap: 6px;
+    gap: 4px;
   }
 
   .topbar-brand {
-    font-size: 17px;
+    font-size: 15px;
+    gap: 6px;
   }
 
   .topbar-nav {
@@ -243,11 +244,11 @@ a {
   }
 
   .topbar-actions {
-    gap: 6px;
+    gap: 4px;
   }
 
   .topbar-actions .btn-primary {
-    padding: 8px 14px;
+    padding: 8px 12px;
     white-space: nowrap;
   }
 
