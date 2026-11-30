@@ -225,9 +225,13 @@ function guardProtected() {
   }
 }
 
+// The branch goes up after every stage, so a run stopped at any point leaves its work on GitHub
+// and can be restarted from the stage it reached. Forced, because starting again from `plan`
+// rebuilds a branch an earlier attempt already created — the old commits are replaced rather than
+// the push refused.
 function push() {
   const url = `https://x-access-token:${env.GH_TOKEN}@github.com/${repo}.git`;
-  run("git", ["push", "-q", url, `HEAD:refs/heads/${branch()}`]);
+  run("git", ["push", "-q", "--force", url, `HEAD:refs/heads/${branch()}`]);
 }
 
 // One stage, run headlessly: opencode run --session creates the session or continues it, so a
@@ -317,8 +321,7 @@ const [command, arg] = process.argv.slice(2);
 
 if (command === "start") {
   if (from !== "plan") {
-    // Starting again partway: carry on with the issue's checklist, and push from the start if
-    // the pull request already exists.
+    // Starting again partway: carry on with the issue's checklist the run already left behind.
     const state = loadState();
     const mine = gh([
       "api",
@@ -329,7 +332,6 @@ if (command === "start") {
     ]);
     const ids = mine.split("\n").filter(Boolean);
     if (ids.length) state.commentId = ids[ids.length - 1];
-    state.pushed = ORDER.indexOf(from) > ORDER.indexOf("pull-request");
     saveState(state);
   }
   checklist(AT[from]);
@@ -342,14 +344,11 @@ if (command === "start") {
   const message =
     typeof stage.commit === "function" ? stage.commit() : stage.commit;
   commitAll(message);
-  if (loadState().pushed) push();
+  push();
   if (stage.done !== undefined && env.ISSUE_NUMBER) checklist(stage.done);
 } else if (command === "pull-request") {
   if (skipped("pull-request")) process.exit(0);
   push();
-  const state = loadState();
-  state.pushed = true;
-  saveState(state);
   const intentPath = `docs/changes/${branch()}/intent.md`;
   const intent = existsSync(intentPath) ? readFileSync(intentPath, "utf8") : "";
   const body = `Built by the factory from #${env.ISSUE_NUMBER}. A review by a second agent and its fixes follow.\n\n${intent}`;

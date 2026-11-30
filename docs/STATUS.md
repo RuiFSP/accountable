@@ -895,6 +895,15 @@ The review in this folder (`docs/changes/profit-and-loss/review.md`) reported on
 - **Both changes' own pieces stay side by side**: `brand.css` holds the journal's filters and entries and the profit and loss page's switch, statement and drill-down; `charts.ts` holds `ledgerRows` and `profitAndLossRows`; `design.md`'s `/accounting` line carries both the entries read's filters and the profit and loss figures, and its charts list both the ledger's line and the profit and loss chart.
 - **Check:** `npm run check:quick` exits 0 — **1195 unit tests (503 backend, 657 frontend, 35 script)**, backend coverage 98.38%, frontend 93.52% statements / 88.4% branches / 93.26% functions / 93.5% lines, gitleaks clean, Prettier/ESLint (the one pre-existing `DataTable.tsx` warning)/ruff/`ty` clean.
 
+## Factory: the branch after every stage (2026-11-30)
+
+Two factory runs — #4 Balance sheet and #6 Aged balances — were killed by the 340-minute job cap while still in Test, and `factory.mjs` pushed the issue's branch for the first time only at the pull-request stage. Neither left a branch anywhere: the built work lived only on the runner's checkout, the artifact kept the transcript and not the code, and the only restart was from `plan`. Eleven hours of runner time between them.
+
+- **`.github/factory/factory.mjs`** — every stage now commits and then pushes, and the push is forced (`HEAD:refs/heads/<branch>`), so a run stopped at any stage leaves its work on GitHub, a restart continues from the stage it reached, and starting again from `plan` replaces an earlier attempt's commits instead of being refused as non-fast-forward. The `pushed` state flag went with the condition it guarded.
+- **Proved by hand** against a bare repository: a push of a diverged history is refused without `--force` and accepted with it, and `node --check` accepts the file. What the change does in a run is exercised by the next one — the run in flight keeps the scripts it extracted from `main` when it started.
+- **`course/instructions/FACTORY_WORKFLOW_week2day4.md` §8** now says the branch is pushed after every stage and records what the old behaviour cost, alongside this change's other three notes: `main` → the branch rather than the other way, dispatching the merging agent for one branch by hand, and the 340-minute cap beside the advice to run fewer big issues at once.
+- Issue #6 restarted from `plan` at 20:42 on the old scripts; #4 waits for it, one at a time.
+
 ## Not started
 
 - The rest of `docs/spec.md`'s Out of scope list: roles and permissions, a phone layout, AI features, integrations, currencies other than US dollars, reports beyond profit and loss, tags and custom fields, changing the pipeline stages, import/export, more than one tax rate, and the other items listed there.

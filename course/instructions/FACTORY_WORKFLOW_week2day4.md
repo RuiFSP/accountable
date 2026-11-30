@@ -285,15 +285,17 @@ from the Actions tab: Factory → Run workflow → the issue's number and the
 stage. Stages before the chosen one are skipped; the branch must already exist
 for any stage after plan. Each attempt keeps its transcripts as an artifact.
 
-**Before the pull-request stage the branch does not exist at all.**
-`factory.mjs` pushes it for the first time in that stage, so a run killed in
-Test or earlier has pushed nothing: the branch is not on GitHub, the built work
-lived only on the runner's checkout, and it is gone — the artifact keeps the
-transcript, not the code. Restarting from a later stage does not recover it
-either: the workflow checks out `main`, so that stage would commit on top of
-`main` and the branch it creates would be missing everything the earlier stages
-wrote (the intent, the spec, the plan). The only clean restart is from `plan`,
-with the work done again.
+**Every stage pushes the branch**, so a run stopped at Plan, Design, Build plan,
+Build or Test leaves its work on GitHub: restart from the stage it stopped in and
+the branch is already there. Starting again from `plan` rebuilds it — the push is
+forced, so an earlier attempt's commits are replaced rather than the push
+refused. Only a run that dies before its first stage commits anything leaves
+nothing to restart from, and that is the stage you would restart from anyway; the
+artifact keeps the transcript either way, not the code.
+
+Until 2026-11-30 the branch was pushed for the first time at the pull-request
+stage, so a run killed during Test left no branch at all and the only restart was
+from `plan` — which is what cost issues #4 and #6 their first runs.
 
 ## Signals: where to look for what
 
