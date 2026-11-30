@@ -141,7 +141,7 @@ describe("ProfitAndLossChart", () => {
     expect(line?.getAttribute("stroke")).toBe("var(--color-coral)");
 
     // Not one mark anywhere wears a color the tokens don't hold
-    // (look-and-feel decision 30).
+    // (look-and-feel decision 31).
     for (const mark of Array.from(
       container.querySelectorAll("[fill], [stroke]"),
     )) {

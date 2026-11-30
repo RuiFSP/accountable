@@ -1,4 +1,8 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from "@tanstack/react-query";
 import {
   cleanup,
   fireEvent,
@@ -7,9 +11,10 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useParams } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { EntriesPage } from "../../api/accounting";
 import { api, type Bill, type Organization } from "../../api/client";
 import { isoToday } from "../../lib/dates";
 import BillsTab from "./BillsTab";
@@ -105,14 +110,34 @@ const bills: Bill[] = [
   },
 ];
 
-function renderBills() {
+/** The bill page the number opens, stood in for the route. */
+function BillPageStub() {
+  const { id } = useParams();
+  return <p>Bill page {id}</p>;
+}
+
+/** A reader of the Accounting entries, kept mounted so a write's
+ * invalidation has something active to settle on the server's copy. */
+function EntriesProbe({ read }: { read: () => Promise<EntriesPage> }) {
+  useQuery({ queryKey: ["entries"], queryFn: read });
+  return null;
+}
+
+function renderBills(
+  entriesRead?: () => Promise<EntriesPage>,
+  entry = "/money/bills",
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={["/money/bills"]}>
-        <BillsTab />
+      <MemoryRouter initialEntries={[entry]}>
+        {entriesRead ? <EntriesProbe read={entriesRead} /> : null}
+        <Routes>
+          <Route path="/money/bills" element={<BillsTab />} />
+          <Route path="/money/bills/:id" element={<BillPageStub />} />
+        </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -365,5 +390,67 @@ describe("Bills tab", () => {
     renderBills();
 
     expect(await screen.findByText("No bills yet.")).toBeTruthy();
+  });
+
+  it("opens the bill's page from its number, with the row's actions intact", async () => {
+    renderBills();
+    await screen.findByText("VS-2026-01");
+
+    // The number is the way in, and it sits beside the actions rather than
+    // over them: marking paid, editing and deleting are all still there.
+    const row = rowFor("VS-2026-01");
+    expect(within(row).getByRole("button", { name: "View" })).toBeTruthy();
+    expect(
+      within(row).getByRole("button", { name: "Mark unpaid" }),
+    ).toBeTruthy();
+    expect(within(row).getByRole("button", { name: "Edit" })).toBeTruthy();
+    expect(within(row).getByRole("button", { name: "Delete" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("link", { name: "VS-2026-01" }));
+
+    expect(await screen.findByText("Bill page 1")).toBeTruthy();
+  });
+
+  it("keeps the status view in the query string, and reads it back", async () => {
+    renderBills();
+    await screen.findByText("VS-2026-01");
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
+      target: { value: "overdue" },
+    });
+
+    expect(visibleNumbers()).toEqual(["VS-2026-SUP"]);
+    // The address says what is on screen, so back from a bill's page finds
+    // the same view again (AGENTS, URL state).
+    cleanup();
+
+    renderBills(undefined, "/money/bills?status=overdue");
+    await screen.findByText("VS-2026-SUP");
+    expect(visibleNumbers()).toEqual(["VS-2026-SUP"]);
+    expect(
+      (screen.getByRole("combobox", { name: "Status" }) as HTMLSelectElement)
+        .value,
+    ).toBe("overdue");
+
+    // And back on the view with nothing chosen: every bill again.
+    cleanup();
+    renderBills(undefined, "/money/bills");
+    await screen.findByText("VS-2026-01");
+    expect(visibleNumbers()).toHaveLength(3);
+  });
+
+  it("re-reads the Accounting entries once a write has settled the row", async () => {
+    const read = vi.fn().mockResolvedValue({ entries: [], has_more: false });
+    renderBills(read);
+    await screen.findByText("VS-2026-01");
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(
+      within(rowFor("RP-2026-06")).getByRole("button", { name: "Mark paid" }),
+    );
+
+    // Mark paid, mark unpaid, edit and delete all go through refreshBills,
+    // so every Accounting panel settles on what the server stored.
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
   });
 });

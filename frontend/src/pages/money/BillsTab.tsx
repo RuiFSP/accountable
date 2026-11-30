@@ -1,6 +1,7 @@
 import { type ColumnDef } from "@tanstack/react-table";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import {
   api,
@@ -24,7 +25,12 @@ const STATUS_FILTER: { value: BillStatus; label: string }[] = [
 ];
 
 export default function BillsTab() {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
+  // The status view lives in the query string, so refresh, back from a bill's
+  // page and a link in all find it again (AGENTS, URL state).
+  const [searchParams, setSearchParams] = useSearchParams();
+  const status = searchParams.get("status") ?? "";
   const billsQuery = useQuery({
     queryKey: ["bills"],
     queryFn: () => api.bills.list(),
@@ -44,7 +50,15 @@ export default function BillsTab() {
 
   const columns: ColumnDef<Bill>[] = [
     { accessorKey: "organization_name", header: "Supplier" },
-    { accessorKey: "bill_number", header: "Bill number" },
+    {
+      accessorKey: "bill_number",
+      header: "Bill number",
+      cell: (info) => (
+        <Link to={`/money/bills/${info.row.original.id}`}>
+          {info.getValue<string>()}
+        </Link>
+      ),
+    },
     {
       accessorKey: "bill_date",
       header: "Bill date",
@@ -103,6 +117,9 @@ export default function BillsTab() {
     Promise.all([
       queryClient.invalidateQueries({ queryKey: ["bills"] }),
       queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+      // Marking paid or unpaid, editing and deleting all move the books, so
+      // the Accounting panels settle on what the server stored too.
+      queryClient.invalidateQueries({ queryKey: ["entries"] }),
     ]);
 
   const handleCreate = async (payload: BillInput) => {
@@ -211,7 +228,19 @@ export default function BillsTab() {
                 label: "Status",
                 options: STATUS_FILTER,
               }}
+              filterValues={{ status }}
+              onFilterChange={(values) => {
+                const next = new URLSearchParams(searchParams);
+                const chosen = values.status ?? "";
+                if (chosen) {
+                  next.set("status", chosen);
+                } else {
+                  next.delete("status");
+                }
+                setSearchParams(next);
+              }}
               onAdd={() => setAdding(true)}
+              onOpen={(bill) => navigate(`/money/bills/${bill.id}`)}
               onEdit={setEditing}
               onDelete={(row) => {
                 setDeleteError(null);

@@ -1,4 +1,4 @@
-import { expect } from "@playwright/test";
+import { expect, type APIRequestContext } from "@playwright/test";
 
 import { monthLabel } from "../frontend/src/lib/charts";
 import { formatUsd } from "../frontend/src/lib/money";
@@ -11,10 +11,17 @@ import {
   periodOf,
   previousPeriod,
 } from "../frontend/src/lib/pl";
-import { resetSampleData, signIn, test, watchConsole } from "./helpers";
+import {
+  isoDaysFromNow,
+  resetSampleData,
+  signIn,
+  test,
+  watchConsole,
+} from "./helpers";
 
-// The profit and loss report itself: the chart's twelve months and the
-// statement for a chosen period, every figure read back through the API.
+// The accounting section over the sample data: the profit and loss report —
+// the chart's twelve months and the statement for a chosen period — the
+// Journal, the ledgers and the panels, every figure read back through the API.
 
 test.beforeAll(() => {
   resetSampleData();
@@ -23,6 +30,44 @@ test.beforeAll(() => {
 test.beforeEach(async ({ page }) => {
   await signIn(page);
 });
+
+/** The shared date style: Jun 4, 2026. */
+function displayDate(isoDate: string): string {
+  const [year, month, day] = isoDate.split("-").map(Number);
+  return new Date(year, month - 1, day).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
+/** Money the way the accounting pages show it: two decimals, always. */
+function usdCents(cents: number): string {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(cents / 100);
+}
+
+interface Entry {
+  entry_id: number;
+  entry_date: string;
+  record_path: string | null;
+}
+
+async function entries(
+  request: APIRequestContext,
+  params: Record<string, string> = {},
+): Promise<{ entries: Entry[]; has_more: boolean }> {
+  const query = new URLSearchParams(params).toString();
+  const response = await request.get(
+    `/api/accounting/entries${query ? `?${query}` : ""}`,
+  );
+  expect(response.ok(), await response.text()).toBe(true);
+  return (await response.json()) as { entries: Entry[]; has_more: boolean };
+}
 
 interface Figures {
   revenue_cents: number;
@@ -69,17 +114,64 @@ async function profit(
   return (await response.json()) as ProfitPayload;
 }
 
-async function entries(
+/** One whole entry as the entries route answers with it: a figure's list is
+ * the lines these put on its account. */
+interface WholeEntry {
+  entry_id: number;
+  entry_date: string;
+  event: string;
+  record_kind: string;
+  record_id: number;
+  lines: {
+    account: string;
+    debit_cents: number | null;
+    credit_cents: number | null;
+  }[];
+}
+
+/** One account's lines in a period, oldest first the way the page lists
+ * them: the route answers with whole entries and pages them, so every page
+ * is read and only this account's own line of each entry is kept. */
+async function figureEntries(
   request: import("@playwright/test").APIRequestContext,
   account: string,
   period: { from: string; to: string },
 ): Promise<BookEntry[]> {
-  const response = await request.get(
-    `/api/accounting/entries?account=${account}&from=${period.from}&to=${period.to}`,
+  const rows: BookEntry[] = [];
+  let offset = 0;
+  let hasMore = true;
+  while (hasMore) {
+    const response = await request.get(
+      `/api/accounting/entries?account=${account}&from=${period.from}&to=${period.to}&limit=200&offset=${offset}`,
+    );
+    expect(response.ok(), await response.text()).toBe(true);
+    const reply = (await response.json()) as {
+      entries: WholeEntry[];
+      has_more: boolean;
+    };
+    for (const entry of reply.entries) {
+      const line = entry.lines.find(
+        (candidate) => candidate.account === account,
+      );
+      if (line !== undefined) {
+        rows.push({
+          entry_id: entry.entry_id,
+          entry_date: entry.entry_date,
+          event: entry.event,
+          record_kind: entry.record_kind,
+          record_id: entry.record_id,
+          debit_cents: line.debit_cents,
+          credit_cents: line.credit_cents,
+        });
+      }
+    }
+    offset += reply.entries.length;
+    hasMore = reply.has_more && reply.entries.length > 0;
+  }
+  return rows.sort(
+    (a, b) =>
+      a.entry_date.localeCompare(b.entry_date) || a.entry_id - b.entry_id,
   );
-  expect(response.ok()).toBe(true);
-  const reply = (await response.json()) as { entries: BookEntry[] };
-  return reply.entries;
 }
 
 /** One statement row: its amount cell and its change cell. */
@@ -349,7 +441,7 @@ test("clicking a figure lists exactly the entries behind it, linked to their rec
   ).toBeVisible();
 
   // Criterion 3: a month's revenue is exactly the Revenue account's lines.
-  const revenue = await entries(request, "revenue", month);
+  const revenue = await figureEntries(request, "revenue", month);
   expect(revenue.length).toBeGreaterThan(0);
   const revenueDialog = await openFigure(page, "Revenue", revenue.length);
   expect(await dialogTotal(revenueDialog)).toBe(
@@ -360,7 +452,7 @@ test("clicking a figure lists exactly the entries behind it, linked to their rec
   ).toHaveAttribute("href", `/money/invoices/${revenue[0].record_id}`);
 
   // One category is exactly that account's lines, and its rows are bills.
-  const software = await entries(request, "expense_software", month);
+  const software = await figureEntries(request, "expense_software", month);
   expect(software.length).toBeGreaterThan(0);
   await revenueDialog.getByRole("button", { name: "Close" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -374,7 +466,7 @@ test("clicking a figure lists exactly the entries behind it, linked to their rec
 
   // Total expenses is the six accounts together...
   const perAccount = await Promise.all(
-    EXPENSE_ACCOUNTS.map((account) => entries(request, account, month)),
+    EXPENSE_ACCOUNTS.map((account) => figureEntries(request, account, month)),
   );
   const expenseCount = perAccount.reduce(
     (count, list) => count + list.length,
@@ -438,7 +530,7 @@ test("back and refresh keep the chosen period", async ({ page }) => {
   expect(consoleErrors()).toEqual([]);
 });
 
-test("click through the three pages still to come, each saying what it will show", async ({
+test("the two pages left still say what they will show, and Journal does not", async ({
   page,
 }) => {
   const consoleErrors = watchConsole(page);
@@ -449,11 +541,6 @@ test("click through the three pages still to come, each saying what it will show
       path: "balance-sheet",
       label: "Balance sheet",
       line: "what the business owns and what it owes on a chosen day",
-    },
-    {
-      path: "journal",
-      label: "Journal",
-      line: "every entry in date order, its debits and credits",
     },
     {
       path: "aged-balances",
@@ -469,6 +556,12 @@ test("click through the three pages still to come, each saying what it will show
     ).toBeVisible();
     await expect(page.getByText(`Coming soon: ${report.line}`)).toBeVisible();
   }
+
+  // The Journal is built, so it says nothing of what is coming.
+  await page.getByRole("link", { name: "Journal" }).click();
+  await expect(page).toHaveURL(/\/accounting\/journal$/);
+  await expect(page.getByText(/^Coming soon:/)).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Journal" })).toBeVisible();
 
   expect(consoleErrors()).toEqual([]);
 });
@@ -489,6 +582,213 @@ test("back and refresh keep the page the URL names", async ({ page }) => {
   await expect(
     page.getByRole("heading", { name: "Profit and loss" }),
   ).toBeVisible();
+
+  expect(consoleErrors()).toEqual([]);
+});
+
+test("the Journal lists the sample's entries newest first, fifty at a time", async ({
+  page,
+  request,
+}) => {
+  const consoleErrors = watchConsole(page);
+  const firstPage = await entries(request);
+  expect(firstPage.entries).toHaveLength(50);
+  expect(firstPage.has_more).toBe(true);
+
+  await page.goto("/accounting/journal");
+
+  const rows = page.locator(".entry");
+  await expect(rows).toHaveCount(50);
+  await expect(rows.first().locator("thead th")).toHaveText([
+    "Account",
+    "Debit",
+    "Credit",
+  ]);
+  // The dates run down the page newest first, the way the reply sent them.
+  const dates = await page.locator(".entry .entry-date").allInnerTexts();
+  expect(dates.slice(0, 3)).toEqual(
+    firstPage.entries.slice(0, 3).map((entry) => displayDate(entry.entry_date)),
+  );
+
+  // Debit and credit in their own columns, the two totals equal at the foot.
+  const firstCells = await rows.first().locator("tbody td.num").allInnerTexts();
+  expect(firstCells.length).toBeGreaterThan(0);
+  const totals = await rows.first().locator("tfoot td").allInnerTexts();
+  expect(totals).toHaveLength(2);
+  expect(totals[0]).toBe(totals[1]);
+
+  await page.getByRole("button", { name: "Load more" }).click();
+  await expect(rows).toHaveCount(100);
+
+  expect(consoleErrors()).toEqual([]);
+});
+
+test("the account, the dates and the search each narrow the Journal", async ({
+  page,
+  request,
+}) => {
+  const consoleErrors = watchConsole(page);
+  await page.goto("/accounting/journal");
+
+  // The account: the entries that touch it, whole with every line of them.
+  const receivable = await entries(request, { account: "receivable" });
+  expect(receivable.entries.length).toBeGreaterThan(0);
+  await page.getByLabel("Account", { exact: true }).selectOption("receivable");
+  await expect(page.locator(".entry")).toHaveCount(receivable.entries.length);
+  await expect(page.locator(".entry", { hasText: "Receivable" })).toHaveCount(
+    receivable.entries.length,
+  );
+
+  // The dates: this month of the sample, which is not all of it.
+  await page.getByLabel("Account", { exact: true }).selectOption("");
+  const now = new Date();
+  const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
+  const today = isoDaysFromNow(0);
+  const thisMonth = await entries(request, { from: monthStart, to: today });
+  const everyEntry = await entries(request, { limit: "200" });
+  expect(thisMonth.entries.length).toBeGreaterThan(0);
+  expect(thisMonth.entries.length).toBeLessThan(everyEntry.entries.length);
+  await page.getByLabel("From").fill(monthStart);
+  await page.getByLabel("To").fill(today);
+  // Both dates are in the line and the account filter is gone: the page reads
+  // its filters from the URL, so the URL is what the counts below come from.
+  await expect(page).toHaveURL(new RegExp(`from=${monthStart}`));
+  await expect(page).toHaveURL(new RegExp(`to=${today}`));
+  await expect(page).not.toHaveURL(/account=/);
+  await expect(page.locator(".entry")).toHaveCount(thisMonth.entries.length);
+
+  // The search: the description or the document number, ignoring case.
+  await page.getByLabel("From").fill("");
+  await page.getByLabel("To").fill("");
+  const invoices = await entries(request, { q: "inv-" });
+  expect(invoices.entries.length).toBeGreaterThan(0);
+  await page.getByLabel("Search entries").fill("inv-");
+  await expect(page.locator(".entry")).toHaveCount(invoices.entries.length);
+
+  await page.getByLabel("Search entries").fill("nothing-like-this");
+  await expect(page.getByText("No entries match.")).toBeVisible();
+
+  expect(consoleErrors()).toEqual([]);
+});
+
+test("an entry's link opens the invoice or the bill behind it", async ({
+  page,
+  request,
+}) => {
+  const consoleErrors = watchConsole(page);
+  await page.goto("/accounting/journal");
+
+  const invoiceLink = page
+    .locator('.entry-record[href^="/money/invoices"]')
+    .first();
+  const invoicePath = (await invoiceLink.getAttribute("href")) ?? "";
+  await invoiceLink.click();
+  await expect(page).toHaveURL(new RegExp(`${invoicePath}$`));
+  const invoice = (await (
+    await request.get(invoicePath.replace("/money/", "/api/"))
+  ).json()) as { number: string | null };
+  await expect(page.locator(".page-title h2")).toHaveText(
+    invoice.number ?? "Draft invoice",
+  );
+  // The record's own page carries the panel of exactly its entries.
+  await expect(
+    page.locator("section.panel", {
+      has: page.getByRole("heading", { name: "Accounting" }),
+    }),
+  ).toBeVisible();
+
+  await page.goBack();
+  const billLink = page.locator('.entry-record[href^="/money/bills"]').first();
+  const billPath = (await billLink.getAttribute("href")) ?? "";
+  await billLink.click();
+  await expect(page).toHaveURL(new RegExp(`${billPath}$`));
+  const bill = (await (
+    await request.get(billPath.replace("/money/", "/api/"))
+  ).json()) as { bill_number: string };
+  await expect(page.locator(".page-title h2")).toHaveText(bill.bill_number);
+  await expect(
+    page.locator("section.panel", {
+      has: page.getByRole("heading", { name: "Accounting" }),
+    }),
+  ).toBeVisible();
+
+  expect(consoleErrors()).toEqual([]);
+});
+
+test("an account opens its ledger, whose last line is its balance", async ({
+  page,
+  request,
+}) => {
+  const consoleErrors = watchConsole(page);
+  await page.goto("/accounting/journal");
+
+  await page.locator("a[href='/accounting/ledger/cash']").first().click();
+  await expect(page).toHaveURL(/\/accounting\/ledger\/cash$/);
+  await expect(
+    page.getByRole("heading", { name: "Cash ledger" }),
+  ).toBeVisible();
+  // The section's tabs stay, with none of them marked (accounting spec).
+  await expect(page.locator(".tabs a.active")).toHaveCount(0);
+  await expect(page.locator(".chart-box svg")).toBeVisible();
+
+  // The last month's label sits centred on its tick, half of it past the
+  // plot: it must stay inside the chart rather than be cut by its edge.
+  const axis = await page.evaluate(() => {
+    const svg = document.querySelector(".chart-box svg");
+    const labels = Array.from(svg?.querySelectorAll("text") ?? []).filter(
+      (label) => {
+        let node: Element | null = label.parentElement;
+        while (node) {
+          if ((node.getAttribute("class") ?? "").includes("xAxis")) {
+            return true;
+          }
+          node = node.parentElement;
+        }
+        return false;
+      },
+    );
+    const last = labels[labels.length - 1];
+    if (!svg || !last) {
+      return null;
+    }
+    return {
+      labelRight: last.getBoundingClientRect().right,
+      svgRight: svg.getBoundingClientRect().right,
+    };
+  });
+  expect(axis, "the chart draws its month labels").not.toBeNull();
+  expect(axis!.labelRight).toBeLessThanOrEqual(axis!.svgRight);
+
+  // Every line on the account, oldest first, Load more to the end of them.
+  const all = await entries(request, {
+    account: "cash",
+    order: "old",
+    limit: "200",
+  });
+  const rows = page.locator(".ledger-lines tbody tr");
+  if (all.entries.length > 50) {
+    await expect(page.getByRole("button", { name: "Load more" })).toBeVisible();
+    await page.getByRole("button", { name: "Load more" }).click();
+  }
+  await expect(rows).toHaveCount(all.entries.length);
+  const dates = await page
+    .locator(".ledger-lines tbody td:first-child")
+    .allInnerTexts();
+  expect(dates).toEqual(
+    all.entries.map((entry) => displayDate(entry.entry_date)),
+  );
+
+  // The page's last line is the account's balance in the books, read back
+  // against the balance route on that line's own day.
+  const last = all.entries[all.entries.length - 1];
+  const balance = await request.get(
+    `/api/accounting/balance?account=cash&on=${last.entry_date}`,
+  );
+  expect(balance.ok(), await balance.text()).toBe(true);
+  const figure = (await balance.json()) as { balance_cents: number };
+  await expect(rows.last().locator("td").last()).toHaveText(
+    usdCents(figure.balance_cents),
+  );
 
   expect(consoleErrors()).toEqual([]);
 });

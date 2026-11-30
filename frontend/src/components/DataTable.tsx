@@ -29,6 +29,12 @@ interface DataTableProps<T extends { id: number }> {
   onEdit?: (row: T) => void;
   onDelete?: (row: T) => void;
   onOpen?: (row: T) => void;
+  /** The filters' values, when a page keeps them in the URL rather than in
+   * the table's own state; without it, the table keeps them itself. */
+  filterValues?: Record<string, string>;
+  /** What a filter became, so a page that keeps its filters in the URL can
+   * store them there. */
+  onFilterChange?: (values: Record<string, string>) => void;
   emptyMessage?: string;
   /** A search text to apply when it arrives, as the top-bar product link does. */
   initialQuery?: string;
@@ -73,6 +79,8 @@ export default function DataTable<T extends { id: number }>({
   onEdit,
   onDelete,
   onOpen,
+  filterValues: controlledFilterValues,
+  onFilterChange,
   emptyMessage = "No records yet.",
   initialQuery = "",
   initialQueryKey,
@@ -81,7 +89,17 @@ export default function DataTable<T extends { id: number }>({
 }: DataTableProps<T>) {
   const [query, setQuery] = useState(initialQuery);
   const [sorting, setSorting] = useState<SortingState>([]);
-  const [filterValues, setFilterValues] = useState<Record<string, string>>({});
+  const [ownFilterValues, setOwnFilterValues] = useState<
+    Record<string, string>
+  >({});
+  const filterValues = controlledFilterValues ?? ownFilterValues;
+  const changeFilter = (columnId: string, value: string) => {
+    const next = { ...filterValues, [columnId]: value };
+    if (controlledFilterValues === undefined) {
+      setOwnFilterValues(next);
+    }
+    onFilterChange?.(next);
+  };
   const activeFilters = useMemo(
     () => filters ?? (filter ? [filter] : []),
     [filter, filters],
@@ -189,10 +207,7 @@ export default function DataTable<T extends { id: number }>({
             aria-label={activeFilter.label}
             value={filterValues[activeFilter.columnId] ?? ""}
             onChange={(event) =>
-              setFilterValues((current) => ({
-                ...current,
-                [activeFilter.columnId]: event.target.value,
-              }))
+              changeFilter(activeFilter.columnId, event.target.value)
             }
           >
             <option value="">{activeFilter.label}: All</option>

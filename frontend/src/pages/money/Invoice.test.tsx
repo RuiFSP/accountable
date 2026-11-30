@@ -15,7 +15,10 @@ import {
   logoDataUrl,
   type CompanySettings,
   type InvoiceDetail,
+  type Payment,
 } from "../../api/client";
+import { accountingApi } from "../../api/accounting";
+import type { JournalEntry } from "../../api/accounting";
 import { downloadPdf, invoicesApi } from "../../api/invoices";
 import type { QuoteDetail } from "../../api/quotes";
 import InvoicePage from "./Invoice";
@@ -27,6 +30,10 @@ vi.mock("../../api/client", () => ({
     quotes: { get: vi.fn() },
   },
   logoDataUrl: vi.fn(),
+}));
+
+vi.mock("../../api/accounting", () => ({
+  accountingApi: { entries: vi.fn() },
 }));
 
 vi.mock("../../api/invoices", () => ({
@@ -159,6 +166,76 @@ function quoteWith(overrides: Partial<QuoteDetail> = {}): QuoteDetail {
   };
 }
 
+/** The invoice's issue entry, as the panel reads it. */
+const issueEntry: JournalEntry = {
+  entry_id: 12,
+  entry_date: "2026-11-01",
+  event: "issue_invoice",
+  record_kind: "invoice",
+  record_id: 4,
+  reverses_entry_id: null,
+  reversed_by: null,
+  created_by: "alex@brightloop.example",
+  debit_total_cents: 108_875,
+  credit_total_cents: 108_875,
+  description: "INV-0007 · Northwind Traders",
+  document_number: "INV-0007",
+  record_label: "INV-0007",
+  record_path: "/money/invoices/4",
+  lines: [
+    {
+      account: "receivable",
+      debit_cents: 108_875,
+      credit_cents: null,
+      running_balance_cents: null,
+    },
+    {
+      account: "revenue",
+      debit_cents: null,
+      credit_cents: 100_000,
+      running_balance_cents: null,
+    },
+    {
+      account: "tax_payable",
+      debit_cents: null,
+      credit_cents: 8_875,
+      running_balance_cents: null,
+    },
+  ],
+};
+
+/** The entry the payment against that invoice made. */
+const paymentEntry: JournalEntry = {
+  entry_id: 13,
+  entry_date: "2026-11-05",
+  event: "record_payment",
+  record_kind: "payment",
+  record_id: 9,
+  reverses_entry_id: null,
+  reversed_by: null,
+  created_by: "priya@brightloop.example",
+  debit_total_cents: 40_000,
+  credit_total_cents: 40_000,
+  description: "TRF-9 · INV-0007 · Northwind Traders",
+  document_number: "TRF-9",
+  record_label: "Payment on INV-0007",
+  record_path: "/money/invoices/4",
+  lines: [
+    {
+      account: "cash",
+      debit_cents: 40_000,
+      credit_cents: null,
+      running_balance_cents: null,
+    },
+    {
+      account: "receivable",
+      debit_cents: null,
+      credit_cents: 40_000,
+      running_balance_cents: null,
+    },
+  ],
+};
+
 /**
  * The page at `entry`, with the invoice as it first arrives and, for a test
  * that changes it, what the next fetch answers.
@@ -212,6 +289,12 @@ afterEach(cleanup);
 
 beforeEach(() => {
   vi.resetAllMocks();
+  // The panel reads the books with the rest of the page: nothing there yet
+  // unless a test says otherwise.
+  vi.mocked(accountingApi.entries).mockResolvedValue({
+    entries: [],
+    has_more: false,
+  });
 });
 
 describe("the invoice page", () => {
@@ -532,5 +615,92 @@ describe("the invoice page", () => {
     renderPage("/money/invoices/4", invoiceWith({ quote_id: 9 }));
     await screen.findByRole("heading", { name: "INV-0007" });
     expect(screen.queryByText(/comes from Settings at/)).toBeNull();
+  });
+
+  it("reads the invoice's entries and each payment's beside that payment", async () => {
+    vi.mocked(accountingApi.entries).mockImplementation((params = {}) =>
+      Promise.resolve(
+        params.record_kind === "invoice"
+          ? { entries: [issueEntry], has_more: false }
+          : { entries: [paymentEntry], has_more: false },
+      ),
+    );
+    renderPage("/money/invoices/4");
+
+    await screen.findByRole("heading", { name: "INV-0007" });
+    // One query per source, keyed ["entries", kind, id].
+    await waitFor(() =>
+      expect(accountingApi.entries).toHaveBeenCalledWith({
+        record_kind: "invoice",
+        record_id: 4,
+      }),
+    );
+    expect(accountingApi.entries).toHaveBeenCalledWith({
+      record_kind: "payment",
+      record_id: 9,
+    });
+    expect(
+      await screen.findByRole("heading", {
+        name: "Payment $400.00 on Nov 5, 2026",
+      }),
+    ).toBeTruthy();
+    expect(screen.getByText("INV-0007 · Northwind Traders")).toBeTruthy();
+    expect(
+      screen.getByText("TRF-9 · INV-0007 · Northwind Traders"),
+    ).toBeTruthy();
+  });
+
+  it("grows the panel at once when a payment is recorded", async () => {
+    const second: Payment = {
+      id: 10,
+      invoice_id: 4,
+      paid_on: "2026-11-20",
+      amount_cents: 28_875,
+      method: "card",
+      reference: null,
+      created_by: "alex@brightloop.example",
+    };
+    const recorded = invoiceWith({
+      paid_cents: 68_875,
+      balance_cents: 40_000,
+      status: "part paid",
+      payments: [invoiceWith().payments[0], second],
+    });
+    vi.mocked(invoicesApi.recordPayment).mockResolvedValue(recorded);
+    renderPage("/money/invoices/4", invoiceWith(), recorded);
+    await screen.findByRole("heading", { name: "INV-0007" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Record payment" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Record payment",
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Record" }));
+
+    // The new payment's entries are read the moment it lands...
+    await waitFor(() =>
+      expect(accountingApi.entries).toHaveBeenCalledWith({
+        record_kind: "payment",
+        record_id: 10,
+      }),
+    );
+    // ...and the invoice's own entries are read again, so the panel settles
+    // on what the server stored rather than the reply it held before.
+    const reads = vi
+      .mocked(accountingApi.entries)
+      .mock.calls.filter((call) => call[0]?.record_kind === "invoice");
+    expect(reads).toHaveLength(2);
+  });
+
+  it("re-reads the panel after a save that changed nothing", async () => {
+    vi.mocked(invoicesApi.update).mockResolvedValue(draftWith());
+    renderPage("/money/invoices/4?edit=1", draftWith());
+
+    const dialog = await screen.findByRole("dialog", { name: "Edit invoice" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(accountingApi.entries).toHaveBeenCalledTimes(2));
+    // Nothing moved, and the screen still shows exactly what the server has.
+    expect(await screen.findByText("No entries yet.")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

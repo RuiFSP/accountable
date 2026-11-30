@@ -241,26 +241,31 @@ function renderPanel(entry: string) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={[entry]}>
-        <Routes>
-          <Route
-            path="/deals/:id"
-            element={
-              <>
-                <Deal panels={PANELS} />
-                <nav>
-                  <Link to="/deals/1?invoice=new">Revisit with the query</Link>
-                  <Link to="/deals/1">Leave without the query</Link>
-                </nav>
-              </>
-            }
-          />
-        </Routes>
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
+  return {
+    ...render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={[entry]}>
+          <Routes>
+            <Route
+              path="/deals/:id"
+              element={
+                <>
+                  <Deal panels={PANELS} />
+                  <nav>
+                    <Link to="/deals/1?invoice=new">
+                      Revisit with the query
+                    </Link>
+                    <Link to="/deals/1">Leave without the query</Link>
+                  </nav>
+                </>
+              }
+            />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    ),
+    queryClient,
+  };
 }
 
 function itemFor(description: string): HTMLElement {
@@ -639,6 +644,31 @@ describe("the deal's invoices panel", () => {
       }),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("re-reads the Accounting entries when an invoice is issued", async () => {
+    vi.mocked(api.deals.list).mockResolvedValue([{ ...deal, stage: "Won" }]);
+    vi.mocked(invoicesApi.create).mockResolvedValue(
+      invoiceWith({ status: "draft", number: null }),
+    );
+    vi.mocked(invoicesApi.issue).mockResolvedValue(invoiceWith());
+    const { queryClient } = renderPanel("/deals/1?invoice=new");
+    const dialog = await screen.findByRole("dialog", {
+      name: "Create invoice",
+    });
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Save and issue" }),
+    );
+
+    await waitFor(() => expect(invoicesApi.issue).toHaveBeenCalled());
+    // Issuing posted the entry, so the Journal, the ledgers and the panels
+    // are read again rather than left on the reply they held (AGENTS, every
+    // write settles on the server's copy).
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ["entries"] }),
+    );
   });
 
   it("keeps the dialog open with the message when the issue is refused", async () => {

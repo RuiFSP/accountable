@@ -78,13 +78,16 @@ function renderTab(rows: Invoice[] = ALL) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={["/money/invoices"]}>
-        <InvoicesTab />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
+  return {
+    ...render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/money/invoices"]}>
+          <InvoicesTab />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    ),
+    queryClient,
+  };
 }
 
 function rowFor(dealName: string): HTMLElement {
@@ -270,6 +273,30 @@ describe("the Invoices tab", () => {
 
     expect(vi.mocked(invoicesApi.void)).toHaveBeenCalledWith(1);
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  });
+
+  it("re-reads the Accounting entries when an invoice is voided", async () => {
+    vi.mocked(invoicesApi.void).mockResolvedValue({
+      ...issued,
+      status: "void",
+    });
+    const { queryClient } = renderTab();
+    await screen.findByText("INV-0001");
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+
+    fireEvent.click(
+      within(rowFor("Store rollout")).getByRole("button", { name: "Void" }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Void" }));
+
+    await waitFor(() => expect(invoicesApi.void).toHaveBeenCalledWith(1));
+    // The void reversed the invoice's entry, so the Journal, the ledgers and
+    // the panels are read again rather than left on the reply they held
+    // (AGENTS, every write settles on the server's copy).
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ["entries"] }),
+    );
   });
 
   it("downloads the PDF of an issued invoice", async () => {

@@ -1,6 +1,7 @@
 /** Typed fetch wrapper for the Accountable JSON API. */
 
 import { currentToken, endSession } from "../lib/session";
+import type { EntriesPage, JournalEntry } from "./accounting";
 import * as quotesApi from "./quotes";
 
 export type Stage =
@@ -404,7 +405,8 @@ export interface ProfitAndLossPayload {
   totals: ProfitAndLossFigures;
 }
 
-/** One line on an account, as the entries route returns it. */
+/** One row of a figure's list: the entry it came from with the debit and
+ * the credit of the line that moves the figure. */
 export interface BookEntry {
   entry_id: number;
   entry_date: string;
@@ -423,13 +425,6 @@ export interface BookEntry {
  * still knows which figure each line moves. */
 export interface AccountEntry extends BookEntry {
   account: string;
-}
-
-export interface BookEntriesReply {
-  account: string;
-  from: string;
-  to: string;
-  entries: BookEntry[];
 }
 
 /** The payables half of the dashboard's Money section. */
@@ -643,12 +638,66 @@ function withRange(path: string, from?: string, to?: string): string {
   return `${path}${path.includes("?") ? "&" : "?"}${query}`;
 }
 
-function entriesPath(account: string, from: string, to: string): string {
-  return withRange(
-    `/api/accounting/entries?account=${encodeURIComponent(account)}`,
+/** The entries route's own page size ceiling: a figure's list is read in as
+ * few requests as one page can hold, and then the pages after it. */
+const FIGURE_LIMIT = 200;
+
+/** One page of one account's entries in a range, as the route answers it. */
+function entriesPath(
+  account: string,
+  from: string,
+  to: string,
+  offset = 0,
+): string {
+  const params = new URLSearchParams({
+    account,
     from,
     to,
-  );
+    limit: String(FIGURE_LIMIT),
+  });
+  if (offset > 0) {
+    params.set("offset", String(offset));
+  }
+  return `/api/accounting/entries?${params.toString()}`;
+}
+
+/** One entry reduced to the line it puts on this account: the entries route
+ * answers with whole entries, and a figure's list shows the lines that move
+ * it. */
+function accountRow(account: string, entry: JournalEntry): AccountEntry | null {
+  const line = entry.lines.find((candidate) => candidate.account === account);
+  if (line === undefined) {
+    return null;
+  }
+  return {
+    ...entry,
+    account,
+    debit_cents: line.debit_cents,
+    credit_cents: line.credit_cents,
+  };
+}
+
+/** Every entry one account holds in the range: the route pages them, so a
+ * period longer than one page is still all of it. */
+async function accountEntries(
+  account: string,
+  from: string,
+  to: string,
+): Promise<AccountEntry[]> {
+  const rows: AccountEntry[] = [];
+  let offset = 0;
+  let page: EntriesPage;
+  do {
+    page = await request<EntriesPage>(entriesPath(account, from, to, offset));
+    for (const entry of page.entries) {
+      const row = accountRow(account, entry);
+      if (row !== null) {
+        rows.push(row);
+      }
+    }
+    offset += page.entries.length;
+  } while (page.has_more && page.entries.length > 0);
+  return rows;
 }
 
 /** The entries behind a figure that spans several accounts: the one route
@@ -659,15 +708,11 @@ async function entriesFor(
   from: string,
   to: string,
 ): Promise<AccountEntry[]> {
-  const replies = await Promise.all(
-    accounts.map((account) =>
-      request<BookEntriesReply>(entriesPath(account, from, to)),
-    ),
+  const lists = await Promise.all(
+    accounts.map((account) => accountEntries(account, from, to)),
   );
-  return replies
-    .flatMap((reply) =>
-      reply.entries.map((entry) => ({ ...entry, account: reply.account })),
-    )
+  return lists
+    .flat()
     .sort(
       (a, b) =>
         a.entry_date.localeCompare(b.entry_date) || a.entry_id - b.entry_id,
@@ -708,7 +753,7 @@ export const api = {
         withRange("/api/accounting/profit-and-loss", from, to),
       ),
     entries: (account: string, from: string, to: string) =>
-      request<BookEntriesReply>(entriesPath(account, from, to)),
+      accountEntries(account, from, to),
     entriesFor,
   },
   settings: {
@@ -758,6 +803,7 @@ export const api = {
       const query = params.toString();
       return request<Bill[]>(query ? `/api/bills?${query}` : "/api/bills");
     },
+    get: (id: number) => request<Bill>(`/api/bills/${id}`),
     create: (payload: BillInput) => post<Bill>("/api/bills", payload),
     update: (id: number, payload: BillInput) =>
       put<Bill>(`/api/bills/${id}`, payload),

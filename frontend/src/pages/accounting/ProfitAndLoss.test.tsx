@@ -520,7 +520,7 @@ describe("the profit and loss page", () => {
 
     const dialog = await screen.findByRole("dialog");
     // The margin is profit over revenue, so its entries are the profit's
-    // (accounting decision 15) and they total the profit.
+    // (accounting decision 21) and they total the profit.
     expect(api.accounting.entriesFor).toHaveBeenCalledWith(
       [
         "revenue",

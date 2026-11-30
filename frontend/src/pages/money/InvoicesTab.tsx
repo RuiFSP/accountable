@@ -39,6 +39,10 @@ export default function InvoicesTab() {
     Promise.all([
       queryClient.invalidateQueries({ queryKey: ["invoices"] }),
       queryClient.invalidateQueries({ queryKey: ["deals"] }),
+      // Voiding an invoice reverses its entry, so the Journal, the ledgers
+      // and the panels settle on what the server stored too (AGENTS, every
+      // write settles on the server's copy).
+      queryClient.invalidateQueries({ queryKey: ["entries"] }),
     ]);
 
   const handleDelete = async () => {

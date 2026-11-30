@@ -69,7 +69,7 @@ function ProfitTooltip({ active, label, payload }: TooltipProps) {
 /**
  * The profit and loss chart: revenue as one bar each month, the expenses
  * beside it stacked by category in each category's color, and a bold profit
- * line over them (accounting decision 13, look-and-feel decision 30). Every
+ * line over them (accounting decision 19, look-and-feel decision 31). Every
  * mark is a token, and every mark opens the entries behind its figure.
  */
 export default function ProfitAndLossChart({ rows, onPick }: Props) {

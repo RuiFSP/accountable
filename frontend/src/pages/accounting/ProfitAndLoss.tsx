@@ -132,7 +132,7 @@ function DrillDown({
         <>
           <ul className="link-list pl-entries">
             {entries.map((entry) => (
-              <li key={entry.entry_id}>
+              <li key={`${entry.entry_id}-${entry.account}`}>
                 <span className="muted">{formatDate(entry.entry_date)}</span>
                 <span>{eventLabel(entry.event)}</span>
                 <span>{recordLink(entry)}</span>
@@ -155,7 +155,7 @@ function DrillDown({
 /**
  * The profit and loss page: the last twelve months as a chart, the statement
  * for a chosen month, quarter or year with its change from the period before
- * it, and the entries behind any figure (accounting decisions 13 to 15).
+ * it, and the entries behind any figure (accounting decisions 19 to 21).
  *
  * The period lives in the query string — `kind` and the anchor month — so a
  * refresh, the back button and a link from elsewhere all land on the same

@@ -4,7 +4,7 @@
  *
  * Every period is worked out from the page's own day and sent as `from` and
  * `to`, so the server never picks a range with its clock of its own
- * (accounting decision 14). */
+ * (accounting decision 20). */
 
 import type {
   AccountEntry,
@@ -31,7 +31,7 @@ export interface Period {
 
 /** How one figure's change is said: a percentage, a money difference or
  * percentage points, with "New" standing in for any of them when there is
- * nothing to compare against (accounting decision 14). */
+ * nothing to compare against (accounting decision 20). */
 export type ChangeBasis = "percent" | "money" | "points";
 
 export type Change =
@@ -173,7 +173,7 @@ function isMonthKey(value: string): boolean {
 /** The period the query string names — a known kind with a real anchor
  * month — or the current month when the pair is absent or wrong, so a
  * refresh, a back click and a link from elsewhere all land on one period
- * (accounting decision 14). */
+ * (accounting decision 20). */
 export function periodFromQuery(
   kind: string | null,
   on: string | null,
@@ -297,7 +297,7 @@ export function figureLabel(figure: ProfitFigure): string {
 
 /** The accounts a figure's entries sit on: one for revenue or a category,
  * the six for total expenses, and those plus revenue for profit — and for
- * the margin, the figures it is computed from (accounting decision 15). */
+ * the margin, the figures it is computed from (accounting decision 21). */
 export function figureAccounts(figure: ProfitFigure): string[] {
   if (figure === "revenue") {
     return ["revenue"];
@@ -337,7 +337,7 @@ export function figureValue(
 }
 
 /** The figure a list of entries adds up to: every figure but the margin,
- * whose entries are the profit's (accounting decision 15). */
+ * whose entries are the profit's (accounting decision 21). */
 export function totalFigureOf(figure: ProfitFigure): ProfitFigure {
   return figure === "margin" ? "profit" : figure;
 }

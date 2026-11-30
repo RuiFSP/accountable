@@ -139,6 +139,25 @@ def months(client) -> dict[str, dict]:
     return {row["month"]: row for row in reply["months"]}
 
 
+def figure_lines(client, account: str, from_: str, to: str) -> list[dict]:
+    """The account's own lines behind a figure, oldest first the way a page
+    lists them.
+
+    The entries read answers with whole entries — the Journal needs every
+    line of one to keep its two totals equal — so the line that moves the
+    figure is the one on this account, merged into its entry.
+    """
+    reply = client.get(
+        f"/api/accounting/entries?account={account}&from={from_}&to={to}&order=old"
+    ).json()
+    return [
+        {**entry, **line}
+        for entry in reply["entries"]
+        for line in entry["lines"]
+        if line["account"] == account
+    ]
+
+
 def test_each_month_counts_the_books_own_entries(client, engine):
     # Criterion 2: every month's figures are the account's own lines read in
     # the direction the figure moves — revenue as credits less debits, each
@@ -253,9 +272,7 @@ def test_a_voided_invoice_nets_its_month_back_to_what_stands(client, engine):
     found = months(client)
 
     assert found["2025-12"]["revenue_cents"] == 100_000
-    entries = client.get(
-        "/api/accounting/entries?account=revenue&from=2025-12-01&to=2025-12-31"
-    ).json()["entries"]
+    entries = figure_lines(client, "revenue", "2025-12-01", "2025-12-31")
     assert [entry["event"] for entry in entries] == [
         "issue_invoice",
         "issue_invoice",
@@ -289,9 +306,7 @@ def test_the_entries_behind_a_figure_are_that_accounts_lines(client, engine):
     # lines in December, each carrying the invoice behind it so a page can
     # link out — and they add up to the figure they came from.
     figure = months(client)["2025-12"]["revenue_cents"]
-    entries = client.get(
-        "/api/accounting/entries?account=revenue&from=2025-12-01&to=2025-12-31"
-    ).json()["entries"]
+    entries = figure_lines(client, "revenue", "2025-12-01", "2025-12-31")
 
     assert [
         (entry["record_kind"], entry["record_id"], entry["entry_date"])
@@ -308,9 +323,7 @@ def test_the_entries_behind_a_figure_are_that_accounts_lines(client, engine):
     assert sum(signed) == figure
 
     # An expense figure reads the other way round: a debit adds to it.
-    expenses = client.get(
-        "/api/accounting/entries?account=expense_software&from=2025-12-01&to=2025-12-31"
-    ).json()["entries"]
+    expenses = figure_lines(client, "expense_software", "2025-12-01", "2025-12-31")
     assert [(entry["record_kind"], entry["record_id"]) for entry in expenses] == [
         ("bill", 1)
     ]

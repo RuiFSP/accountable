@@ -28,18 +28,13 @@ async function signInForTests(): Promise<void> {
   vi.unstubAllGlobals();
 }
 
-// Profit and loss is the report itself, so only the three pages still to
+// Profit and loss is the report itself, so only the two pages still to
 // come say plainly what they will show.
 const PAGES = [
   {
     path: "/accounting/balance-sheet",
     title: "Balance sheet",
     willShow: "what the business owns and what it owes on a chosen day",
-  },
-  {
-    path: "/accounting/journal",
-    title: "Journal",
-    willShow: "every entry in date order",
   },
   {
     path: "/accounting/aged-balances",

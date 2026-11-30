@@ -80,7 +80,7 @@ function StatementRow({
  * The statement for one period: every figure from the books, with its
  * change from the period immediately before it — a percentage, "New" where
  * there is nothing to compare against, a money difference for profit and
- * percentage points for the margin (accounting decision 14). Every figure
+ * percentage points for the margin (accounting decision 20). Every figure
  * reports its click, so the entries behind it can open.
  */
 export default function ProfitStatement({ figures, earlier, onPick }: Props) {

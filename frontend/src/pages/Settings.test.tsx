@@ -71,11 +71,14 @@ function renderPage() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <Settings />
-    </QueryClientProvider>,
-  );
+  return {
+    ...render(
+      <QueryClientProvider client={queryClient}>
+        <Settings />
+      </QueryClientProvider>,
+    ),
+    queryClient,
+  };
 }
 
 function field(label: string): HTMLInputElement {
@@ -348,6 +351,24 @@ describe("Settings page", () => {
     expect((await screen.findByRole("status")).textContent).toBe("Saved.");
     expect(field("Opening cash balance").value).toBe("-$2,000.50");
     expect(field("Opening balance date").value).toBe("2026-02-01");
+  });
+
+  it("re-reads the Accounting entries when the opening balance moves", async () => {
+    const { queryClient } = renderPage();
+    await screen.findByLabelText("Company name");
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+
+    change("Opening cash balance", "500");
+    change("Opening balance date", "2026-02-01");
+    fireEvent.click(saveButton());
+
+    // The pair's entry is posted, reversed or moved by that save, so the
+    // Journal, the ledgers and the panels are read again (AGENTS, every
+    // write settles on the server's copy).
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ["entries"] }),
+    );
+    expect((await screen.findByRole("status")).textContent).toBe("Saved.");
   });
 
   it("shows the pair rule's message and keeps what was typed", async () => {

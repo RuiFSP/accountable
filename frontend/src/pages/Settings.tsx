@@ -143,6 +143,10 @@ function SettingsForm({ settings, saved, onSaved, onEdit }: SettingsFormProps) {
     try {
       const reply = await api.settings.save(result.input);
       queryClient.setQueryData(["settings"], reply);
+      // Moving the opening balance moves the books, so the Journal, the
+      // ledgers and the panels settle on what the server stored (AGENTS,
+      // every write settles on the server's copy).
+      await queryClient.invalidateQueries({ queryKey: ["entries"] });
       // The reply is what the server stored, also when it stored nothing:
       // show that, not what was typed.
       setForm(initialSettingsForm(reply));
