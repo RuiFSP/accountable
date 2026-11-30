@@ -237,6 +237,14 @@ npm run seed     # if you want the sample data refreshed
 
 - The **merging agent** runs on the push and syncs your other open factory
   PRs — wait for its run to finish before merging the next one.
+- **Direction of travel: `main` → the branch, never the branch → `main`.** A
+  pull request never moves `main`; it is only brought *up to date* until it is
+  mergeable. The `branch → main` merge is this step, done by hand. So a PR
+  showing `CONFLICTING` means the branch is behind `main` — the normal state
+  after anything merges, and the merging agent's cue, not a failure.
+- To sync **one** branch without pushing to `main` first: Actions → Merging
+  agent → Run workflow → the branch name (`workflow_dispatch` takes it as an
+  input). It does the same merge, conflict resolution and `check:quick`.
 - **Close the issue manually** — the PR body says "Built by the factory from
   #N", not "fixes #N", so GitHub won't close it on merge.
 - The head branch deletes itself (auto-delete is on).
@@ -259,17 +267,33 @@ gh issue edit 6 --add-label factory          # Aged balances
   it yet. (Our sequence: Books alone, merge it, then the four reports at once.)
 - **Independent issues can run in parallel** — each gets its own runner and
   branch. Your attention, not the machine, is the limit.
+  - One limit is not attention: **every factory job is killed at 340 minutes**,
+    whatever stage it has reached. Long runs sit close to it — on 2026-11-30
+    four report issues were labeled together, two finished (4h38, 5h09) and two
+    were cancelled at the cap while still in Test. If the issues are big, run
+    fewer at a time so none is still going when its cap arrives.
 - **Merge order:** one at a time. After each merge, wait for the merging agent
   to finish syncing the rest (its run appears in Actions), then merge the next.
   Conflicts are its job; it resolves them and reruns `check:quick`.
 
 ### 8. Restarting a run that stopped
 
-A run stops partway on a crash or if the subscription lapses mid-run. The
-checklist shows the stage it stopped in. Restart from the Actions tab:
-Factory → Run workflow → the issue's number and the stage. Stages before the
-chosen one are skipped; the branch must already exist for any stage after
-plan. Each attempt keeps its transcripts as an artifact.
+A run stops partway on a crash, a lapsed subscription, or the 340-minute job
+cap — the cap kills it at whatever stage it has reached, most often Test, and
+that is the common one. The checklist shows the stage it stopped in. Restart
+from the Actions tab: Factory → Run workflow → the issue's number and the
+stage. Stages before the chosen one are skipped; the branch must already exist
+for any stage after plan. Each attempt keeps its transcripts as an artifact.
+
+**Before the pull-request stage the branch does not exist at all.**
+`factory.mjs` pushes it for the first time in that stage, so a run killed in
+Test or earlier has pushed nothing: the branch is not on GitHub, the built work
+lived only on the runner's checkout, and it is gone — the artifact keeps the
+transcript, not the code. Restarting from a later stage does not recover it
+either: the workflow checks out `main`, so that stage would commit on top of
+`main` and the branch it creates would be missing everything the earlier stages
+wrote (the intent, the spec, the plan). The only clean restart is from `plan`,
+with the work done again.
 
 ## Signals: where to look for what
 
@@ -327,6 +351,9 @@ Confirmed on this repo (2026-11-29):
 - Review: second agent, fresh session, report to `review.md` + PR comment
 - Fixes: factory fixes Important only; nits are a person's decision
 - Merge: one at a time; wait for the merging agent between merges
+- Sync direction: the agent merges `main` into the PR branch (never the other
+  way); `CONFLICTING` just means the branch is behind — dispatch the agent by
+  hand for one branch if no push to `main` is coming
 - Commit convention: the stage messages in the table above (set by `factory.mjs`)
 - Issue closure: manual (the PR body doesn't auto-close)
 - Branch cleanup: automatic on merge
