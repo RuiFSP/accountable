@@ -1,4 +1,7 @@
+/* global URL */
+
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import {
@@ -8,6 +11,7 @@ import {
   SPEED_TURN_PORT,
   TURNS,
   TURN_PORTS,
+  coverageFileFor,
   portsFor,
 } from "./test-plan.mjs";
 
@@ -51,5 +55,21 @@ describe("test plan", () => {
       slots: SLOT_PORTS,
       turns: TURN_PORTS,
     });
+  });
+
+  it("gives every slot its own coverage file, in the pattern .gitignore covers", () => {
+    const files = Array.from({ length: MAX_RUNS }, (_, slot) =>
+      coverageFileFor(slot),
+    );
+
+    assert.equal(new Set(files).size, files.length);
+    const gitignore = readFileSync(
+      new URL("../.gitignore", import.meta.url),
+      "utf8",
+    );
+    assert.ok(gitignore.split("\n").includes(".coverage.*"));
+    for (const file of files) {
+      assert.ok(file.startsWith(".coverage."), file);
+    }
   });
 });
