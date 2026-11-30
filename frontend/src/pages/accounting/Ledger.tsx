@@ -55,7 +55,10 @@ function BalanceChart({ months }: { months: MonthRow[] }) {
       <ResponsiveContainer width="100%" height="100%">
         <LineChart
           data={points}
-          margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
+          // A category label sits centred on its tick, so half of the last
+          // month's label hangs past the plot's right edge: the margin keeps
+          // that half inside the SVG instead of cut off by it.
+          margin={{ top: 8, right: 16, left: 0, bottom: 0 }}
         >
           <CartesianGrid stroke="var(--color-grid)" vertical={false} />
           <XAxis

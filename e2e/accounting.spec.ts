@@ -273,6 +273,34 @@ test("an account opens its ledger, whose last line is its balance", async ({
   await expect(page.locator(".tabs a.active")).toHaveCount(0);
   await expect(page.locator(".chart-box svg")).toBeVisible();
 
+  // The last month's label sits centred on its tick, half of it past the
+  // plot: it must stay inside the chart rather than be cut by its edge.
+  const axis = await page.evaluate(() => {
+    const svg = document.querySelector(".chart-box svg");
+    const labels = Array.from(svg?.querySelectorAll("text") ?? []).filter(
+      (label) => {
+        let node: Element | null = label.parentElement;
+        while (node) {
+          if ((node.getAttribute("class") ?? "").includes("xAxis")) {
+            return true;
+          }
+          node = node.parentElement;
+        }
+        return false;
+      },
+    );
+    const last = labels[labels.length - 1];
+    if (!svg || !last) {
+      return null;
+    }
+    return {
+      labelRight: last.getBoundingClientRect().right,
+      svgRight: svg.getBoundingClientRect().right,
+    };
+  });
+  expect(axis, "the chart draws its month labels").not.toBeNull();
+  expect(axis!.labelRight).toBeLessThanOrEqual(axis!.svgRight);
+
   // Every line on the account, oldest first, Load more to the end of them.
   const all = await entries(request, {
     account: "cash",
