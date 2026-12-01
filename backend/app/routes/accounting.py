@@ -1,8 +1,8 @@
 """The books' figures for the Journal, the ledgers, the panels and the
 reports: any account's balance on a given date, its totals month by month,
 the entries behind any figure — whole, newest first, with the record behind
-each one read from the record when the request comes in — and the profit and
-loss figures for a range.
+each one read from the record when the request comes in — the profit and
+loss figures for a range, and the aged balances on a day for either side.
 
 The routes only read — nothing posts, changes or deletes an entry by hand —
 and every entry they return carries the record's kind and id, so a figure can
@@ -21,12 +21,16 @@ router = APIRouter(prefix="/api/accounting", tags=["accounting"])
 
 RANGE_MESSAGE = "The from date must be on or before the to date."
 KIND_AND_ID_MESSAGE = "Give a record's kind and id together, or not at all."
+AGED_DAY_MESSAGE = "The day cannot be later than today."
 # One page is fifty entries; a page may not be asked for more than this, so a
 # request can never read the whole books at once.
 PAGE = 50
 MAX_PAGE = 200
 
 Order = Literal["new", "old"]
+# Which side of the aged balances a reader is on, and the account it reads.
+Side = Literal["customers", "suppliers"]
+SIDE_ACCOUNTS: dict[str, str] = {"customers": "receivable", "suppliers": "payable"}
 
 
 def _range(start: date | None, end: date | None) -> tuple[date, date]:
@@ -117,3 +121,25 @@ def account_profit_and_loss(
     start, end = _range(from_, to)
     with db.get_engine().connect() as connection:
         return books.profit_and_loss(connection, start, end)
+
+
+@router.get("/aged-balances")
+def account_aged_balances(side: Side = "customers", day: date | None = None) -> dict:
+    """The organizations with money outstanding on the day asked for, each in
+    its five buckets with the documents behind it, defaulting to today.
+
+    What customers owe is Receivable and what the business owes suppliers is
+    Payable on that day, worked out from the journal lines alone, so the
+    figures equal the books by construction (accounting decision 23).
+    """
+    chosen = day or date.today()
+    if chosen > date.today():
+        raise HTTPException(status_code=400, detail=AGED_DAY_MESSAGE)
+    with db.get_engine().connect() as connection:
+        figures = books.aged_balances(connection, SIDE_ACCOUNTS[side], chosen)
+    return {
+        "side": side,
+        "day": chosen,
+        "rows": figures["rows"],
+        "totals": figures["totals"],
+    }

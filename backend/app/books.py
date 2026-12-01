@@ -1,5 +1,5 @@
 """The double-entry books: the fixed chart, how each event posts, how an undo
-reverses, and the four reads the accounting routes serve.
+reverses, and the five reads the accounting routes serve.
 
 An entry lands in the same transaction as the record it comes from, so neither
 exists without the other. Entries are never updated or deleted: an undo mirrors
@@ -14,7 +14,7 @@ from datetime import date
 from fastapi import HTTPException
 from sqlalchemy import String, and_, case, exists, func, literal, or_, select
 
-from app import db
+from app import db, invoice_state
 from app import months as month_buckets
 
 DEBIT = "debit"
@@ -776,6 +776,252 @@ def _margin(profit_cents: int, revenue_cents: int) -> int | None:
     if revenue_cents == 0:
         return None
     return round(profit_cents * 100_000 / revenue_cents)
+
+
+def aged_balances(connection, account: str, on: date) -> dict:
+    """The organizations with money outstanding on this account at the end of
+    the day asked for, each in the five buckets, with the documents behind it
+    (accounting decisions 22 and 23).
+
+    Only the books' own lines are read: every line on the account dated on or
+    before the day, grouped by the record it came from — an invoice directly,
+    a payment through the invoice it paid, a bill by its id — with the
+    record's due date, number and organization joined in the same pass. A
+    group netting to zero drops out before the record is joined, so drafts,
+    voids, records already settled by that day, deleted payments and deleted
+    bills are all gone before a bucket is counted, and what is left adds up
+    to the account's balance that day by construction rather than by check.
+    """
+    checked_account(account)
+    rows = _aged_rows(_aged_groups(connection, account, on), on)
+    return {
+        "account": account,
+        "on": on,
+        "rows": rows,
+        "totals": _aged_totals(rows),
+    }
+
+
+def _aged_groups(connection, account: str, on: date) -> list[dict]:
+    """One grouped read over the account's lines: each record behind them with
+    its number, due date and organization, and what is still owed on it in
+    the account's own direction."""
+    entries, lines = db.journal_entries, db.journal_lines
+    # A payment's entry names the payment, but its money sits against the
+    # invoice it paid: follow the payment to that invoice while the row is
+    # there, and fall back to the payment's own key once it is gone, where
+    # its original and its reversal always arrive as a pair and net to zero.
+    kind = case(
+        (entries.c.record_kind == "invoice", literal("invoice")),
+        (
+            entries.c.record_kind == "payment",
+            case(
+                (db.payments.c.id.is_not(None), literal("invoice")),
+                else_=literal("payment"),
+            ),
+        ),
+        else_=entries.c.record_kind,
+    )
+    document_id = case(
+        (entries.c.record_kind == "invoice", entries.c.record_id),
+        (
+            entries.c.record_kind == "payment",
+            case(
+                (db.payments.c.id.is_not(None), db.payments.c.invoice_id),
+                else_=entries.c.record_id,
+            ),
+        ),
+        else_=entries.c.record_id,
+    )
+    debits = func.coalesce(func.sum(lines.c.debit_cents), 0)
+    credits = func.coalesce(func.sum(lines.c.credit_cents), 0)
+    stmt = (
+        select(
+            kind.label("kind"),
+            document_id.label("document_id"),
+            db.invoices.c.number.label("invoice_number"),
+            db.invoices.c.due_date.label("invoice_due_date"),
+            db.bills.c.bill_number.label("bill_number"),
+            db.bills.c.due_date.label("bill_due_date"),
+            db.organizations.c.id.label("organization_id"),
+            db.organizations.c.name.label("organization"),
+            debits.label("debits"),
+            credits.label("credits"),
+        )
+        .select_from(
+            lines.join(entries, lines.c.entry_id == entries.c.id)
+            .join(
+                db.payments,
+                and_(
+                    entries.c.record_kind == "payment",
+                    db.payments.c.id == entries.c.record_id,
+                ),
+                isouter=True,
+            )
+            .join(
+                db.invoices,
+                and_(kind == "invoice", document_id == db.invoices.c.id),
+                isouter=True,
+            )
+            .join(
+                db.bills,
+                and_(kind == "bill", document_id == db.bills.c.id),
+                isouter=True,
+            )
+            .join(
+                db.organizations,
+                or_(
+                    db.invoices.c.organization_id == db.organizations.c.id,
+                    db.bills.c.organization_id == db.organizations.c.id,
+                ),
+                isouter=True,
+            )
+        )
+        .where(lines.c.account == account, entries.c.entry_date <= on)
+        .group_by(
+            kind,
+            document_id,
+            db.invoices.c.number,
+            db.invoices.c.due_date,
+            db.bills.c.bill_number,
+            db.bills.c.due_date,
+            db.organizations.c.id,
+            db.organizations.c.name,
+        )
+        .having(debits != credits)
+    )
+    groups = []
+    for row in connection.execute(stmt).mappings().all():
+        invoice = row["kind"] == "invoice"
+        groups.append(
+            {
+                "kind": row["kind"],
+                "id": row["document_id"],
+                "number": row["invoice_number"] if invoice else row["bill_number"],
+                "due_date": (
+                    row["invoice_due_date"] if invoice else row["bill_due_date"]
+                ),
+                "organization_id": row["organization_id"],
+                "organization": row["organization"],
+                "balance_cents": _balance(
+                    account, int(row["debits"]), int(row["credits"])
+                ),
+            }
+        )
+    return groups
+
+
+def _aged_rows(groups: list[dict], on: date) -> list[dict]:
+    """The groups rolled up per organization, in the reply's order: the most
+    days past due first, then the total descending, then the name."""
+    rolled: dict[int, dict] = {}
+    for group in groups:
+        row = rolled.setdefault(group["organization_id"], _aged_row(group, on))
+        bucket = _aged_bucket(group["due_date"], on)
+        row["buckets"][bucket] += group["balance_cents"]
+        row["total_cents"] += group["balance_cents"]
+        row["days"] = max(row["days"], _days_overdue(group["due_date"], on))
+        row["documents"].append(group)
+    ordered = sorted(
+        rolled.values(),
+        key=lambda row: (
+            -row["days"],
+            -row["total_cents"],
+            row["organization"],
+            row["organization_id"],
+        ),
+    )
+    return [_aged_row_reply(row, on) for row in ordered]
+
+
+def _aged_row(group: dict, on: date) -> dict:
+    """An organization's row as it is built: every bucket starts at zero and
+    the clock starts at its first document, so money due soonest ranks first
+    among an organization's not-yet-due money."""
+    return {
+        "organization": group["organization"],
+        "organization_id": group["organization_id"],
+        "buckets": {bucket: 0 for bucket in invoice_state.AGING_BUCKETS},
+        "total_cents": 0,
+        "days": _days_overdue(group["due_date"], on),
+        "documents": [],
+    }
+
+
+def _aged_row_reply(row: dict, on: date) -> dict:
+    """One organization as the reply carries it: its five buckets in order,
+    its total, and its open documents oldest first."""
+    return {
+        "organization": row["organization"],
+        "buckets": [
+            {"bucket": bucket, "cents": row["buckets"][bucket]}
+            for bucket in invoice_state.AGING_BUCKETS
+        ],
+        "total_cents": row["total_cents"],
+        "documents": [
+            _aged_document(group, on)
+            for group in sorted(
+                row["documents"],
+                key=lambda group: (
+                    -_days_overdue(group["due_date"], on),
+                    group["number"],
+                ),
+            )
+        ],
+    }
+
+
+def _aged_document(group: dict, on: date) -> dict:
+    """One open record behind a row: its number, its due date, how late it is,
+    what is still owed on it and where its page lives."""
+    days = _days_overdue(group["due_date"], on)
+    return {
+        "kind": group["kind"],
+        "id": group["id"],
+        "number": group["number"],
+        "due_date": group["due_date"].isoformat() if group["due_date"] else None,
+        # Not yet due and undated are the same thing to the reader.
+        "days_past_due": days if days > 0 else None,
+        "balance_cents": group["balance_cents"],
+        "path": (
+            f"/money/invoices/{group['id']}"
+            if group["kind"] == "invoice"
+            else f"/money/bills/{group['id']}"
+        ),
+    }
+
+
+def _aged_totals(rows: list[dict]) -> dict:
+    """The five bucket totals across the list and the grand total at its foot,
+    worked out from the buckets so the strip always adds up to the foot."""
+    cents = {bucket: 0 for bucket in invoice_state.AGING_BUCKETS}
+    for row in rows:
+        for part in row["buckets"]:
+            cents[part["bucket"]] += part["cents"]
+    return {
+        "buckets": [
+            {"bucket": bucket, "cents": cents[bucket]}
+            for bucket in invoice_state.AGING_BUCKETS
+        ],
+        "total_cents": sum(cents.values()),
+    }
+
+
+def _aged_bucket(due_date: date | None, on: date) -> str:
+    """The dashboard's own bucket rule, with an item of no due date — and so
+    of no lateness — not yet due."""
+    if due_date is None:
+        return invoice_state.NOT_YET_DUE
+    return invoice_state.aging_bucket(due_date, on)
+
+
+def _days_overdue(due_date: date | None, on: date) -> int:
+    """How many days past due the day is: negative while the record is not yet
+    due — so the item due soonest ranks first among that money — and zero
+    where there is no due date to count from."""
+    if due_date is None:
+        return 0
+    return (on - due_date).days
 
 
 def _lines_join():

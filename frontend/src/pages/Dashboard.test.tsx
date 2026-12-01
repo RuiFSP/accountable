@@ -16,6 +16,7 @@ import {
   type DashboardPayload,
   type Deal,
 } from "../api/client";
+import { AGING_BUCKETS, AGING_COLORS } from "../lib/invoice";
 import Dashboard from "./Dashboard";
 
 vi.mock("../api/client", () => ({
@@ -540,7 +541,7 @@ describe("Dashboard page", () => {
     ).toBeTruthy();
   });
 
-  it("draws the five aging buckets from the payload", async () => {
+  it("draws the five aging buckets from the payload in the ramp's five colors", async () => {
     renderDashboard();
     await screen.findByRole("heading", { name: "Money" });
     const aging = panelSection("How late the money is");
@@ -556,6 +557,13 @@ describe("Dashboard page", () => {
       (fill) => (fill as HTMLElement).style.width,
     );
     expect(widths).toEqual(["100%", "36%", "18%", "9%", "0%"]);
+    // One fill per bucket, each in its place in the aging ramp, so the
+    // dashboard and the Aged balances page always agree (decision 6).
+    const fills = Array.from(aging.querySelectorAll(".aging-fill"));
+    expect(fills).toHaveLength(AGING_BUCKETS.length);
+    expect(fills.map((fill) => (fill as HTMLElement).style.background)).toEqual(
+      AGING_BUCKETS.map((bucket) => AGING_COLORS[bucket]),
+    );
   });
 
   it("plots the payments on the same 12 months as the other charts", async () => {

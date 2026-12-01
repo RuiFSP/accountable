@@ -4,7 +4,7 @@
  * nothing here posts, changes or deletes an entry.
  */
 
-import { request } from "./client";
+import { request, type AgingRow } from "./client";
 
 /** The four records an entry can come from, as the API names them. */
 export type RecordKind = "invoice" | "payment" | "bill" | "settings";
@@ -73,10 +73,49 @@ export interface MonthsReply {
   months: MonthRow[];
 }
 
+/** Which side of the Aged balances a reader is on. */
+export type AgedSide = "customers" | "suppliers";
+
+/** One open invoice or bill behind a row of the Aged balances. */
+export interface AgedDocument {
+  kind: "invoice" | "bill";
+  id: number;
+  number: string;
+  due_date: string | null;
+  /** Days past the due date, or null while it is not yet due. */
+  days_past_due: number | null;
+  balance_cents: number;
+  /** Where the record's own page lives. */
+  path: string;
+}
+
+/** One organization: its five buckets in the reply's order, its total, and the
+ * open records behind it oldest first. */
+export interface AgedRow {
+  organization: string;
+  buckets: AgingRow[];
+  total_cents: number;
+  documents: AgedDocument[];
+}
+
+/** The five bucket totals across the list, and the grand total at its foot. */
+export interface AgedTotals {
+  buckets: AgingRow[];
+  total_cents: number;
+}
+
+/** What the one aged-balances read answers with. */
+export interface AgedBalancesPayload {
+  side: AgedSide;
+  day: string;
+  rows: AgedRow[];
+  totals: AgedTotals;
+}
+
 /** How many entries a page holds, on both sides of the wire. */
 export const PAGE_SIZE = 50;
 
-function query(params: EntriesQuery): string {
+function query(params: object): string {
   const parts = Object.entries(params)
     .filter(([, value]) => value !== undefined && value !== "")
     .map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`);
@@ -90,5 +129,10 @@ export const accountingApi = {
   months: (account: string, from?: string, to?: string) =>
     request<MonthsReply>(
       `/api/accounting/months${query({ account, from, to })}`,
+    ),
+  /** The aged balances for one side of the books on one chosen day. */
+  agedBalances: (side: AgedSide, day: string) =>
+    request<AgedBalancesPayload>(
+      `/api/accounting/aged-balances${query({ side, day })}`,
     ),
 };

@@ -37,6 +37,7 @@ import {
   spendingBars,
 } from "../lib/charts";
 import { formatDue, formatWhen, isOverdue } from "../lib/dates";
+import { AGING_COLORS, type AgingBucket } from "../lib/invoice";
 import { formatUsd, formatUsdCompact } from "../lib/money";
 import { STAGE_META } from "../lib/pipeline";
 
@@ -163,7 +164,7 @@ function MoneySection({
             <p className="money-block-sub muted">
               Days past the due date, in five buckets
             </p>
-            {aging.map((row, index) => (
+            {aging.map((row) => (
               <div key={row.bucket} className="aging-row">
                 <span className="aging-label">{row.bucket}</span>
                 <div className="aging-track">
@@ -171,10 +172,7 @@ function MoneySection({
                     className="aging-fill"
                     style={{
                       width: `${Math.round(row.share * 100)}%`,
-                      background:
-                        index === 0
-                          ? "var(--color-cerulean)"
-                          : "var(--color-raspberry)",
+                      background: AGING_COLORS[row.bucket as AgingBucket],
                     }}
                   />
                 </div>

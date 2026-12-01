@@ -2841,3 +2841,81 @@ textarea:focus-visible {
   text-align: right;
   font-weight: 600;
 }
+
+/* The Aged balances page: the five named totals above the table, the
+   organization's name opening its documents in place, each bar spanning its
+   cell as that organization's own stack, and the grand total at the foot
+   (docs/specs/accounting.md decisions 22 to 24). The switch and the date
+   field reuse the profit and loss and Journal styles; every color here is an
+   existing token. */
+
+.aged-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 24px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.aged-strip li {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  color: var(--color-ink-muted);
+}
+
+.aged-strip .num {
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
+.aged-table .aged-toggle {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: var(--color-ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.aged-table .aged-toggle:hover {
+  text-decoration: underline;
+}
+
+.aged-table .aged-toggle:focus-visible {
+  outline: 2px solid var(--color-cerulean);
+  outline-offset: 1px;
+  border-radius: 4px;
+}
+
+.aged-table .aged-toggle[aria-expanded="true"] {
+  color: var(--color-sea-green-ink);
+}
+
+/* The bar spans its cell: one organization's five parts against its own
+   total, since the Total column already carries magnitude. */
+.aged-bar {
+  height: 26px;
+  min-width: 180px;
+}
+
+/* The documents opened in place sit on the page color rather than the panel. */
+.aged-documents td {
+  background: var(--color-page);
+}
+
+.aged-documents .link-list li .muted {
+  font-size: 13px;
+}
+
+/* The totals row is ruled above rather than under, the way the mini tables'
+   is: the head's rule belongs to the head of the table. */
+.aged-table tfoot th,
+.aged-table tfoot td {
+  border-top: 1px solid var(--color-grid);
+  border-bottom: 0;
+}
