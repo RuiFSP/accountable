@@ -64,7 +64,10 @@ Then the human gate: **you run `npm run check` locally and merge.**
   one stage per step, checklist comment on the issue, transcripts kept as the
   `factory-logs-<issue>` artifact.
 - `.github/factory/factory.mjs` — the orchestrator: branch naming, commits,
-  the `opencode run` call per stage, the checklist, the PR.
+  the `opencode run` call per stage, the checklist, the PR. Each stage's JSONL
+  events stream to the run's log as they arrive and the transcript file is
+  written as it goes, so the log shows the agent working while it works and a
+  run killed mid-stage still leaves its transcript behind.
 - `.github/factory/*.md` — the stage prompts (same prompts as the course's
   instructions). They always load from `main`, so a factory branch can't edit
   them.

@@ -904,6 +904,15 @@ Two factory runs — #4 Balance sheet and #6 Aged balances — were killed by th
 - **`course/instructions/FACTORY_WORKFLOW_week2day4.md` §8** now says the branch is pushed after every stage and records what the old behaviour cost, alongside this change's other three notes: `main` → the branch rather than the other way, dispatching the merging agent for one branch by hand, and the 340-minute cap beside the advice to run fewer big issues at once.
 - Issue #6 restarted from `plan` at 20:42 on the old scripts; #4 waits for it, one at a time.
 
+## Factory: the transcript streams (2026-12-01)
+
+Issue #6's Test stage was killed by the 340-minute cap after 77 minutes with **nothing to look at**: `opencode()` ran `spawnSync` with stdout piped and wrote `test.jsonl` only when the process exited, so the job log showed one line at the start and then silence, the artifact had no transcript for the stage, and the checklist only moves at a stage's end. Four ways to ask "where is it" and none of them answered.
+
+- **`.github/factory/factory.mjs`** — `opencode()` is async now: it `spawn`s the process, writes each chunk to the transcript file as it arrives, and reports one line per event on the run's log (`step`, `tool <name> <input>`, the agent's own text), with the event's own timestamp on it. The full output is still collected in memory for `summarize()`, and a non-zero exit still prints the tail and fails the stage.
+- **Proved in a sandbox** rather than by reading it: a fake `opencode` emitting four events two seconds apart, run under `timeout 4` — two report lines were in the log before the kill and two events were on disk in `test.jsonl`; a full run streamed all four, printed `Done in 0 min, 1 steps.`, committed `Test: checks and ui-check` and then called `push()`. The sandbox push failed only for want of `GITHUB_REPOSITORY` and a token.
+- **`course/instructions/FACTORY_WORKFLOW_week2day4.md`**: the `factory.mjs` bullet under "How the pieces fit" now says the events stream and the transcript is written as it goes.
+- The change takes effect from the next run: the run in flight extracted its scripts when it started.
+
 ## Not started
 
 - The rest of `docs/spec.md`'s Out of scope list: roles and permissions, a phone layout, AI features, integrations, currencies other than US dollars, reports beyond profit and loss, tags and custom fields, changing the pipeline stages, import/export, more than one tax rate, and the other items listed there.
