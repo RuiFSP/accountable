@@ -530,34 +530,231 @@ test("back and refresh keep the chosen period", async ({ page }) => {
   expect(consoleErrors()).toEqual([]);
 });
 
-test("the two pages left still say what they will show, and Journal does not", async ({
+interface AgedDocument {
+  kind: string;
+  id: number;
+  number: string;
+  due_date: string | null;
+  days_past_due: number | null;
+  balance_cents: number;
+  path: string;
+}
+
+interface AgedRow {
+  organization: string;
+  buckets: { bucket: string; cents: number }[];
+  total_cents: number;
+  documents: AgedDocument[];
+}
+
+interface AgedPayload {
+  side: string;
+  day: string;
+  rows: AgedRow[];
+  totals: { buckets: { bucket: string; cents: number }[]; total_cents: number };
+}
+
+/** The aged balances for one side on one day, read through the API. */
+async function aged(
+  request: import("@playwright/test").APIRequestContext,
+  params: Record<string, string>,
+): Promise<AgedPayload> {
+  const query = new URLSearchParams(params).toString();
+  const response = await request.get(`/api/accounting/aged-balances?${query}`);
+  expect(response.ok(), await response.text()).toBe(true);
+  return (await response.json()) as AgedPayload;
+}
+
+/** An account's balance in the books at the end of one day. */
+async function bookBalance(
+  request: import("@playwright/test").APIRequestContext,
+  account: string,
+  on: string,
+): Promise<number> {
+  const response = await request.get(
+    `/api/accounting/balance?account=${account}&on=${on}`,
+  );
+  expect(response.ok(), await response.text()).toBe(true);
+  return ((await response.json()) as { balance_cents: number }).balance_cents;
+}
+
+/** A money figure on the page as the cents it stands for. */
+function toCents(text: string): number {
+  const digits = text.replace(/[^0-9.]/g, "");
+  const [dollars = "0", fraction = ""] = digits.split(".");
+  return Number(dollars) * 100 + Number((fraction + "00").slice(0, 2));
+}
+
+test("the aged balances page opens on customers and its figures are the books' own", async ({
+  page,
+  request,
+}) => {
+  const consoleErrors = watchConsole(page);
+  const today = isoDaysFromNow(0);
+
+  await page.goto("/");
+  await page.getByRole("link", { name: "Accounting" }).click();
+  await expect(page).toHaveURL(/\/accounting\/profit-and-loss$/);
+  await page.getByRole("link", { name: "Aged balances" }).click();
+  await expect(page).toHaveURL(/\/accounting\/aged-balances$/);
+
+  // The sample's rows, in the reply's order — the first row's name is the
+  // API's, not the page's idea of it.
+  const reply = await aged(request, { side: "customers", day: today });
+  expect(reply.rows.length).toBeGreaterThan(0);
+  const names = page.locator(".aged-table tbody .aged-toggle");
+  await expect(names).toHaveCount(reply.rows.length);
+  await expect(names.first()).toHaveText(reply.rows[0].organization);
+
+  // The strip's five totals add up to the totals row's grand total...
+  const figures = (
+    await page.locator(".aged-strip li .num").allInnerTexts()
+  ).map(toCents);
+  expect(figures).toHaveLength(5);
+  const grand = toCents(
+    await page.locator(".aged-table tfoot .num").innerText(),
+  );
+  expect(figures.reduce((sum, cents) => sum + cents, 0)).toBe(grand);
+  expect(grand).toBe(reply.totals.total_cents);
+
+  // ...that grand total is Receivable in the books on that day (criterion 2),
+  // and every one of the five parts holds money (criterion 4).
+  expect(grand).toBe(await bookBalance(request, "receivable", today));
+  expect(figures.every((cents) => cents > 0)).toBe(true);
+
+  // Switching to Suppliers re-reads, and those totals are Payable.
+  await page.getByRole("radio", { name: "Suppliers" }).click();
+  await expect(page).toHaveURL(/side=suppliers/);
+  const suppliers = await aged(request, { side: "suppliers", day: today });
+  expect(suppliers.totals.total_cents).toBe(
+    await bookBalance(request, "payable", today),
+  );
+  await expect(page.locator(".aged-table tfoot .num")).toHaveText(
+    formatUsd(suppliers.totals.total_cents),
+  );
+  const owed = (await page.locator(".aged-strip li .num").allInnerTexts()).map(
+    toCents,
+  );
+  expect(owed.every((cents) => cents > 0)).toBe(true);
+
+  // The date picker moves to an earlier day: the figures change and match
+  // that day's balance in the books.
+  const earlier = isoDaysFromNow(-30);
+  await page.getByLabel("As of").fill(earlier);
+  await expect(page).toHaveURL(new RegExp(`day=${earlier}`));
+  const past = await aged(request, { side: "suppliers", day: earlier });
+  expect(past.totals.total_cents).not.toBe(suppliers.totals.total_cents);
+  expect(past.totals.total_cents).toBe(
+    await bookBalance(request, "payable", earlier),
+  );
+  await expect(page.locator(".aged-table tfoot .num")).toHaveText(
+    formatUsd(past.totals.total_cents),
+  );
+
+  // The chosen side and day survive a refresh...
+  await page.reload();
+  await expect(page).toHaveURL(new RegExp(`side=suppliers&day=${earlier}`));
+  await expect(page.getByRole("radio", { name: "Suppliers" })).toBeChecked();
+  await expect(page.locator(".aged-table tfoot .num")).toHaveText(
+    formatUsd(past.totals.total_cents),
+  );
+
+  // ...and back returns to the day before it.
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`side=suppliers&day=${today}`));
+  await expect(page.locator(".aged-table tfoot .num")).toHaveText(
+    formatUsd(suppliers.totals.total_cents),
+  );
+
+  expect(consoleErrors()).toEqual([]);
+});
+
+test("clicking a row lists the open records behind it, each opening its page", async ({
+  page,
+  request,
+}) => {
+  const consoleErrors = watchConsole(page);
+  const today = isoDaysFromNow(0);
+  const reply = await aged(request, { side: "customers", day: today });
+  const row = reply.rows.reduce((deepest, candidate) =>
+    candidate.documents.length > deepest.documents.length ? candidate : deepest,
+  );
+  expect(row.documents.length).toBeGreaterThan(0);
+
+  await page.goto("/accounting/aged-balances");
+  const toggle = page.getByRole("button", { name: row.organization });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+
+  // One line per open record: number, due date, days past due and balance.
+  const lines = page.locator(".aged-documents li");
+  await expect(lines).toHaveCount(row.documents.length);
+  for (const [index, document] of row.documents.entries()) {
+    const line = lines.nth(index);
+    await expect(line).toContainText(document.number);
+    if (document.due_date) {
+      await expect(line).toContainText(displayDate(document.due_date));
+    }
+    await expect(line).toContainText(
+      document.days_past_due === null
+        ? "Not yet due"
+        : `${document.days_past_due} days past due`,
+    );
+    await expect(line).toContainText(formatUsd(document.balance_cents));
+  }
+
+  // Every link goes to that record's own page, and the first one opens it.
+  for (const [index, document] of row.documents.entries()) {
+    await expect(lines.nth(index).locator("a")).toHaveAttribute(
+      "href",
+      document.path,
+    );
+  }
+  const first = row.documents[0];
+  await lines.nth(0).locator("a").click();
+  await expect(page).toHaveURL(new RegExp(`${first.path}$`));
+  const record = (await (
+    await request.get(first.path.replace("/money/", "/api/"))
+  ).json()) as { number?: string | null; bill_number?: string };
+  await expect(page.locator(".page-title h2")).toHaveText(
+    first.kind === "invoice"
+      ? (record.number ?? "")
+      : (record.bill_number ?? ""),
+  );
+
+  expect(consoleErrors()).toEqual([]);
+});
+
+test("the one page left still says what it will show, and the built ones do not", async ({
   page,
 }) => {
   const consoleErrors = watchConsole(page);
   await page.goto("/accounting/profit-and-loss");
 
-  const pages = [
-    {
-      path: "balance-sheet",
-      label: "Balance sheet",
-      line: "what the business owns and what it owes on a chosen day",
-    },
-    {
-      path: "aged-balances",
-      label: "Aged balances",
-      line: "what customers owe the business and what the business owes",
-    },
-  ] as const;
-  for (const report of pages) {
-    await page.getByRole("link", { name: report.label }).click();
-    await expect(page).toHaveURL(new RegExp(`/accounting/${report.path}$`));
-    await expect(
-      page.getByRole("heading", { name: report.label }),
-    ).toBeVisible();
-    await expect(page.getByText(`Coming soon: ${report.line}`)).toBeVisible();
-  }
+  const balanceSheet = {
+    path: "balance-sheet",
+    label: "Balance sheet",
+    line: "what the business owns and what it owes on a chosen day",
+  };
+  await page.getByRole("link", { name: balanceSheet.label }).click();
+  await expect(page).toHaveURL(new RegExp(`/accounting/${balanceSheet.path}$`));
+  await expect(
+    page.getByRole("heading", { name: balanceSheet.label }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(`Coming soon: ${balanceSheet.line}`),
+  ).toBeVisible();
 
-  // The Journal is built, so it says nothing of what is coming.
+  // Aged balances is built now, so it says nothing of what is coming...
+  await page.getByRole("link", { name: "Aged balances" }).click();
+  await expect(page).toHaveURL(/\/accounting\/aged-balances$/);
+  await expect(page.getByText(/^Coming soon:/)).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "Aged balances" }),
+  ).toBeVisible();
+
+  // ...and neither does the Journal.
   await page.getByRole("link", { name: "Journal" }).click();
   await expect(page).toHaveURL(/\/accounting\/journal$/);
   await expect(page.getByText(/^Coming soon:/)).toHaveCount(0);

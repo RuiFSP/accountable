@@ -28,18 +28,13 @@ async function signInForTests(): Promise<void> {
   vi.unstubAllGlobals();
 }
 
-// Profit and loss is the report itself, so only the two pages still to
-// come say plainly what they will show.
+// Profit and loss is the report itself, and Aged balances is built, so only
+// the one page still to come says plainly what it will show.
 const PAGES = [
   {
     path: "/accounting/balance-sheet",
     title: "Balance sheet",
     willShow: "what the business owns and what it owes on a chosen day",
-  },
-  {
-    path: "/accounting/aged-balances",
-    title: "Aged balances",
-    willShow: "what customers owe the business",
   },
 ];
 
@@ -119,6 +114,23 @@ describe("the accounting section", () => {
     expect(
       screen.getByRole("heading", { name: "Profit and loss" }),
     ).toBeTruthy();
+  });
+
+  it("shows aged balances with no Coming soon line and makes its one read", async () => {
+    // The read stays pending, so the assertion is the call itself: exactly
+    // one, for today's customers view.
+    const fetchSpy = vi.fn().mockReturnValue(new Promise(() => {}));
+    vi.stubGlobal("fetch", fetchSpy);
+
+    renderAt("/accounting/aged-balances");
+
+    expect(screen.getByRole("heading", { name: "Aged balances" })).toBeTruthy();
+    expect(screen.queryByText(/Coming soon/)).toBeNull();
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+    expect(fetchSpy.mock.calls[0][0]).toMatch(
+      /^\/api\/accounting\/aged-balances\?side=customers&day=\d{4}-\d{2}-\d{2}$/,
+    );
+    vi.unstubAllGlobals();
   });
 
   it("makes no request of its own", () => {

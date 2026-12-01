@@ -70,6 +70,20 @@ export const AGING_BUCKETS = [
 
 export type AgingBucket = (typeof AGING_BUCKETS)[number];
 
+/**
+ * The five buckets in one cool-to-warm ramp of the brand's five chart colors —
+ * calm at not yet due, alarming at over 90 — in both modes and with no color of
+ * its own (look-and-feel decision 32). The Aged balances page's bars and the
+ * dashboard's aging bars both take their fills from here.
+ */
+export const AGING_COLORS: Record<AgingBucket, string> = {
+  "not yet due": "var(--color-cerulean)",
+  "1 to 30": "var(--color-sea-green)",
+  "31 to 60": "var(--color-marigold)",
+  "61 to 90": "var(--color-coral)",
+  "over 90": "var(--color-raspberry)",
+};
+
 /** What is still owed: the total minus the payments. */
 export function balanceCents(totalCents: number, paidCents: number): number {
   return totalCents - paidCents;

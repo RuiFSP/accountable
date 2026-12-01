@@ -722,6 +722,26 @@ def test_sample_bills_cover_every_month_category_and_status(engine):
     } <= paid_months
 
 
+def test_the_unpaid_sample_bills_cover_every_aging_bucket(engine):
+    """The supplier half of the Aged balances sample (intent criterion 4): the
+    bills still waiting have their due dates in all five buckets, so a fresh
+    copy shows suppliers in every part."""
+    seed.ensure_seeded(engine)
+    today = date.today()
+    with engine.connect() as conn:
+        due_dates = (
+            conn.execute(
+                select(db.bills.c.due_date).where(db.bills.c.paid_date.is_(None))
+            )
+            .scalars()
+            .all()
+        )
+
+    assert due_dates
+    buckets = {invoice_state.aging_bucket(due, today) for due in due_dates}
+    assert buckets == set(invoice_state.AGING_BUCKETS)
+
+
 def test_activities_link_to_exactly_one_record(engine):
     seed.ensure_seeded(engine)
     with engine.connect() as conn:

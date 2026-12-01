@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import cases from "../../../shared/invoice-cases.json";
 import {
+  AGING_BUCKETS,
+  AGING_COLORS,
   agingBucket,
   balanceCents,
   daysOverdue,
@@ -77,6 +79,22 @@ describe("aging", () => {
     expect(daysOverdue(dueDateFor(-10)!, TODAY)).toBe(10);
     expect(daysOverdue(dueDateFor(0)!, TODAY)).toBe(0);
     expect(daysOverdue(dueDateFor(4)!, TODAY)).toBe(-4);
+  });
+
+  it("gives every bucket its place in the brand's five-color ramp", () => {
+    // Look-and-feel decision 32: blue through green, yellow and orange to red,
+    // named tokens rather than the raw hex the brand file holds.
+    expect(Object.keys(AGING_COLORS).sort()).toEqual([...AGING_BUCKETS].sort());
+    expect(AGING_BUCKETS.map((bucket) => AGING_COLORS[bucket])).toEqual([
+      "var(--color-cerulean)",
+      "var(--color-sea-green)",
+      "var(--color-marigold)",
+      "var(--color-coral)",
+      "var(--color-raspberry)",
+    ]);
+    for (const color of Object.values(AGING_COLORS)) {
+      expect(color).toMatch(/^var\(--color-[a-z-]+\)$/);
+    }
   });
 });
 

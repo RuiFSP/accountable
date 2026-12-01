@@ -8,9 +8,9 @@ const TABS = [
 ];
 
 /**
- * The home for the books. Each page is a report to come, so until it is built
- * it says plainly what it will show; the figures behind the reports are
- * already served by /api/accounting.
+ * The home for the books. The one page still to come says plainly what it
+ * will show; the figures behind every page are already served by
+ * /api/accounting.
  */
 export default function Accounting() {
   return (

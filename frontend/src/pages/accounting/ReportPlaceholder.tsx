@@ -6,9 +6,9 @@ interface Props {
 }
 
 /**
- * The panel every accounting page carries until its report is built: the
+ * The panel a page still to come carries until its report is built: the
  * heading the tab promises and the one line saying what is coming, so the
- * four pages hold the same shape and the copy lives in one place.
+ * copy lives in one place.
  */
 export default function ReportPlaceholder({ title, willShow }: Props) {
   return (

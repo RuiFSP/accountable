@@ -1427,7 +1427,8 @@ def _bills(org_ids: dict[str, int]) -> list[dict]:
     """A year of supplier bills: a monthly bill from each of the three
     suppliers, a few large one-offs, most paid with their paid days spread
     across the twelve months so every month of the spending chart has bars,
-    a few waiting unpaid and a few overdue. Every category is used.
+    and the ones still waiting spread across every aging bucket, so a fresh
+    copy owes something in each of the five. Every category is used.
     """
     today = date.today()
     starts = month_buckets.last_month_starts(today)
@@ -1631,6 +1632,26 @@ def _bills(org_ids: dict[str, int]) -> list[dict]:
         22_000,
         1_760,
         "Lift maintenance.",
+    )
+    # Two older bills still waiting, so the unpaid money sits in every aging
+    # bucket: due 70 and 120 days ago, which is 61 to 90 and over 90 days past.
+    bill(
+        "Vantage Software",
+        f"VS-{_days(-100).year}-AUDIT",
+        _days(-100),
+        "Software",
+        64_000,
+        5_120,
+        "Security audit of the platform.",
+    )
+    bill(
+        "Riverview Property",
+        f"RP-{_days(-150).year}-ROOF",
+        _days(-150),
+        "Office",
+        48_000,
+        3_840,
+        "Roof repairs to the building.",
     )
     return rows
 
