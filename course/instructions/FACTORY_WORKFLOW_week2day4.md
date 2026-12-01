@@ -335,6 +335,12 @@ from `plan` — which is what cost issues #4 and #6 their first runs.
 - **Screenshot specs rewrite the showcase PNGs on every test run** — date
   drift in the sample data, not a visual change; restore them before committing
   unless the visuals really changed.
+- **The Test stage does the ui-check itself, not through a subagent.** A child
+  session's events never reach the run's log, so a hung subagent looks like
+  plain silence until the watchdog kills the stage — which is what happened
+  three times in a row on one issue, with `check:quick` green each time.
+  `.github/factory/5-test.md` has the stage follow `.opencode/agents/ui-check.md`
+  inline instead, so its steps appear in the log as it works.
 - **The run needs a live subscription.** If it lapses mid-run the stage fails;
   renew, then restart from that stage.
 

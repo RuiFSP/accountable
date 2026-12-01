@@ -932,6 +932,14 @@ The watchdog killed issue #6's Test stage on its first run — `test is stuck: n
 - **Evidence, from the transcripts rather than from memory:** run `46679297027`'s `test.jsonl` — 29 events over 2 minutes, last event the subagent launch at 15:30:50 — against `46409367541` (88 events, 48-minute gap) and `46409367508` (71 events, 44-minute gap), all three artifacts downloaded and measured.
 - What this cost: two Test restarts on issue 6 (attempt 3 lost 45 minutes of a healthy-looking stage), and what it bought: the diagnosis that neither of the earlier attempts could give, because neither the log nor the transcript existed until this change landed.
 
+## Factory: the ui-check runs inline, after a local walk (2026-12-01)
+
+Three Test stages in a row on issue #6 died with the ui-check subagent launched and nothing after it — attempt 2 silent for 5h15m, attempt 3 killed by the watchdog's first (too tight) threshold, attempt 4 killed at 90 minutes. `check:quick` was green every time and `background_wait` was the last event: a child session's steps never reach the run's log, so there was nothing to look at.
+
+- **The product was ruled out by walking it by hand** on `aged-balances` in a browser here: all eleven routes settled in 646–839 ms with zero console errors and four to nine API calls each; the aged-balances page made exactly one API call on load, the date picker and the side switch wrote their query strings, a row expanded to `INV-0005` and collapsed again, and dark mode applied and survived a reload. Two things that looked like defects were not: Playwright's `check()` on the radio (a controlled input re-renders a tick after the click; a plain click switches it correctly) and `getByRole("menuitem")` (the theme choices are buttons inside a `group`).
+- **`.github/factory/5-test.md` now runs the check inline.** The stage reads `.opencode/agents/ui-check.md` and follows it itself instead of delegating: read-only, signed in through the made-up teammates, screenshots into `.playwright-mcp/`, findings grouped Broken / Off-brand / Spec mismatch, report written to `ui-check.md` — but every navigation and screenshot lands in the run's log, so the watchdog judges real progress and a hang would name the page it stopped on.
+- The walk took minutes by hand, which is the argument for it: nothing about the check is inherently slow or hazardous — only the invisible child session was.
+
 ## Not started
 
 - The rest of `docs/spec.md`'s Out of scope list: roles and permissions, a phone layout, AI features, integrations, currencies other than US dollars, reports beyond profit and loss, tags and custom fields, changing the pipeline stages, import/export, more than one tax rate, and the other items listed there.
