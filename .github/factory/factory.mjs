@@ -263,7 +263,7 @@ const CEILING_MINUTES = {
   test: 150,
   "pull-request": 30,
   review: 90,
-  "review-fix": 60,
+  "review-fix": 120,
   finish: 30,
 };
 
