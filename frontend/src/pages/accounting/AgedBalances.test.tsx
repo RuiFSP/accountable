@@ -50,6 +50,7 @@ const payload: AgedBalancesPayload = {
   day: "2026-06-15",
   rows: [
     {
+      organization_id: 7,
       organization: "Haven Ltd",
       buckets: [
         { bucket: "not yet due", cents: 5_000 },
@@ -81,6 +82,7 @@ const payload: AgedBalancesPayload = {
       ],
     },
     {
+      organization_id: 9,
       organization: "Juniper Labs",
       buckets: [
         { bucket: "not yet due", cents: 10_000 },
@@ -153,12 +155,22 @@ function renderAt(search: string) {
   );
 }
 
-/** The read stubbed, counting and answering with this reply. */
-function stubFetch(reply: unknown, ok = true) {
-  const mocked = vi.fn().mockResolvedValue({
-    ok,
-    status: ok ? 200 : 500,
-    json: async () => reply,
+/** The read stubbed, counting and answering with this reply. The reply
+ * carries the day the request asked for — the route reads the day it is given
+ * — unless the reply names its own day, which is how a day ahead of the
+ * books' clock comes back as the books' day (accounting decision 22). */
+function stubFetch(reply: unknown, ok = true, echoDay = true) {
+  const mocked = vi.fn().mockImplementation((input: string | URL | Request) => {
+    const asked = new URL(String(input), "http://localhost").searchParams;
+    const body =
+      echoDay && asked.get("day") && typeof reply === "object" && reply !== null
+        ? { ...(reply as Record<string, unknown>), day: asked.get("day") }
+        : reply;
+    return Promise.resolve({
+      ok,
+      status: ok ? 200 : 500,
+      json: async () => body,
+    });
   });
   vi.stubGlobal("fetch", mocked);
   return mocked;
@@ -310,6 +322,60 @@ describe("the Aged balances page", () => {
     expect((screen.getByLabelText("As of") as HTMLInputElement).value).toBe(
       isoToday(),
     );
+  });
+
+  it("shows the day the books read, not the one the reader's clock sent", async () => {
+    // A reader whose local day runs ahead sends today, the route reads it as
+    // today and says which day that was: the field follows the reply, so the
+    // figures on the table and the day above them always agree
+    // (accounting decision 22).
+    stubFetch({ ...payload, day: "2026-06-14" }, true, false);
+
+    renderAt("");
+
+    await screen.findByRole("button", { name: "Haven Ltd" });
+    expect((screen.getByLabelText("As of") as HTMLInputElement).value).toBe(
+      "2026-06-14",
+    );
+  });
+
+  it("keeps two organizations sharing a name apart", async () => {
+    // Nothing stops two organizations having the same name, so a row is
+    // keyed and opened by its id: the name alone would open both at once.
+    stubFetch({
+      ...payload,
+      rows: [
+        {
+          ...payload.rows[0],
+          organization: "Twin Trading",
+          organization_id: 91,
+        },
+        {
+          ...payload.rows[1],
+          organization: "Twin Trading",
+          organization_id: 92,
+        },
+      ],
+    });
+
+    renderAt("");
+
+    const toggles = await screen.findAllByRole("button", {
+      name: "Twin Trading",
+    });
+    expect(toggles).toHaveLength(2);
+
+    fireEvent.click(toggles[0]);
+    expect(toggles[0].getAttribute("aria-expanded")).toBe("true");
+    expect(toggles[1].getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByRole("link", { name: "INV-0020" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "INV-0515" })).toBeNull();
+
+    fireEvent.click(toggles[1]);
+    expect(toggles[0].getAttribute("aria-expanded")).toBe("false");
+    expect(toggles[1].getAttribute("aria-expanded")).toBe("true");
+    expect(screen.queryByRole("link", { name: "INV-0020" })).toBeNull();
+    expect(screen.getByRole("link", { name: "INV-0515" })).toBeTruthy();
   });
 
   it("opens a row's documents in place and closes it again", async () => {

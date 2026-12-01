@@ -21,7 +21,6 @@ router = APIRouter(prefix="/api/accounting", tags=["accounting"])
 
 RANGE_MESSAGE = "The from date must be on or before the to date."
 KIND_AND_ID_MESSAGE = "Give a record's kind and id together, or not at all."
-AGED_DAY_MESSAGE = "The day cannot be later than today."
 # One page is fifty entries; a page may not be asked for more than this, so a
 # request can never read the whole books at once.
 PAGE = 50
@@ -131,10 +130,14 @@ def account_aged_balances(side: Side = "customers", day: date | None = None) -> 
     What customers owe is Receivable and what the business owes suppliers is
     Payable on that day, worked out from the journal lines alone, so the
     figures equal the books by construction (accounting decision 23).
+
+    A day later than today is read as today rather than refused, and the
+    reply's day is the day actually read: the reader's local day can run ahead
+    of this server's clock, so their "today" would otherwise be refused every
+    day between their midnight and this machine's (accounting decision 22).
     """
-    chosen = day or date.today()
-    if chosen > date.today():
-        raise HTTPException(status_code=400, detail=AGED_DAY_MESSAGE)
+    today = date.today()
+    chosen = min(day or today, today)
     with db.get_engine().connect() as connection:
         figures = books.aged_balances(connection, SIDE_ACCOUNTS[side], chosen)
     return {

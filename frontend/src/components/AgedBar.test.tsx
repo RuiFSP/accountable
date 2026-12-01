@@ -33,6 +33,7 @@ class StubResizeObserver {
 /** One organization with every one of its five buckets filled. */
 function row(cents: number[]): AgedRow {
   return {
+    organization_id: 7,
     organization: "Northwind Traders",
     buckets: AGING_BUCKETS.map((bucket, index) => ({
       bucket,

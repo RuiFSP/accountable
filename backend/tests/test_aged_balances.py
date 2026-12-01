@@ -19,7 +19,6 @@ PRIYA = auth.TEAMMATES[1]["email"]
 
 ROUTE = "/api/accounting/aged-balances"
 DAY = date(2026, 6, 15)
-TODAY = date.today()
 
 # The boundary walk: due on the chosen day, then 1, 30, 31, 60, 61, 90 and 91
 # days past it — one organization per boundary so the bucket each lands in can
@@ -88,14 +87,18 @@ def _invoice(
     due: date | None,
     total_cents: int,
     paid: tuple = (),
+    organization: int | None = None,
 ) -> None:
-    """An issued invoice and the entry it posts, with any payments against it."""
+    """An issued invoice and the entry it posts, with any payments against it.
+    `organization` stands in for the id behind `name` when two organizations
+    share one name and only the id tells them apart."""
+    organization_id = organization if organization is not None else ORG_IDS[name]
     connection.execute(
         db.invoices.insert().values(
             id=invoice_id,
             number=f"INV-{invoice_id}",
             deal_id=1000 + invoice_id,
-            organization_id=ORG_IDS[name],
+            organization_id=organization_id,
             status="issued",
             issue_date=issued,
             due_date=due,
@@ -523,6 +526,39 @@ def test_the_list_runs_the_oldest_money_first(client, engine):
     assert names[-1] == "Tamarisk Ltd"
 
 
+def test_two_organizations_sharing_one_name_keep_two_rows(client, engine):
+    """Nothing stops two organizations having the same name, so each row
+    carries its own id: without it the two rows would be one list entry with
+    a duplicate key, and clicking either name would open both."""
+    with engine.begin() as connection:
+        for index, identifier in enumerate((991, 992)):
+            connection.execute(
+                db.organizations.insert().values(id=identifier, name="Twin Trading")
+            )
+            _invoice(
+                connection,
+                951 + index,
+                "Twin Trading",
+                _days(-50),
+                _days(-20),
+                7_000,
+                organization=identifier,
+            )
+
+    reply = _reply(client)
+    twins = [row for row in reply["rows"] if row["organization"] == "Twin Trading"]
+
+    # Same name, same lateness, same total: only the id tells them apart,
+    # the reply carries it, and the order's last tie-break falls on it.
+    assert len(twins) == 2
+    assert [row["organization_id"] for row in twins] == [991, 992]
+    assert [row["total_cents"] for row in twins] == [7_000, 7_000]
+    # Each row keeps its own documents behind it, and no row arrives without
+    # the id the page keys it by.
+    assert [row["documents"][0]["id"] for row in twins] == [951, 952]
+    assert all("organization_id" in row for row in reply["rows"])
+
+
 def test_each_document_carries_itself_and_links_to_its_page(client, engine):
     customers = _reply(client)
     northwind = _row(customers, "Northwind Traders")
@@ -564,15 +600,21 @@ def test_the_suppliers_side_reads_payable(client, engine):
         )
 
 
-def test_no_day_means_today_and_a_later_day_is_plainly_refused(client, engine):
+def test_no_day_means_today_and_a_later_day_is_read_as_today(client, engine):
+    # The clock at call time: a run that crosses midnight must not read its
+    # own earlier answer as the later day (AGENTS, dates).
+    today = date.today()
     default = client.get(f"{ROUTE}?side=customers").json()
-    explicit = _reply(client, side="customers", day=TODAY)
+    explicit = _reply(client, side="customers", day=today)
     assert default == explicit
-    assert default["day"] == TODAY.isoformat()
+    assert default["day"] == today.isoformat()
 
-    later = client.get(f"{ROUTE}?side=customers&day={TODAY + timedelta(days=1)}")
-    assert later.status_code == 400
-    assert later.json() == {"detail": "The day cannot be later than today."}
+    # A reader whose local day runs ahead of this clock sends tomorrow, and is
+    # read, not refused: the reply names the day the figures were read for
+    # (accounting decision 22), so the page shows that day's books.
+    later = _reply(client, side="customers", day=today + timedelta(days=1))
+    assert later["day"] == today.isoformat()
+    assert later == default
 
 
 def test_an_unknown_side_is_refused(client, engine):

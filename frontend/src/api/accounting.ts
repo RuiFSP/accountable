@@ -89,9 +89,11 @@ export interface AgedDocument {
   path: string;
 }
 
-/** One organization: its five buckets in the reply's order, its total, and the
- * open records behind it oldest first. */
+/** One organization: its id — two organizations may share a name, so the row
+ * is keyed by this rather than by the name — its five buckets in the reply's
+ * order, its total, and the open records behind it oldest first. */
 export interface AgedRow {
+  organization_id: number;
   organization: string;
   buckets: AgingRow[];
   total_cents: number;

@@ -949,9 +949,11 @@ def _aged_row(group: dict, on: date) -> dict:
 
 
 def _aged_row_reply(row: dict, on: date) -> dict:
-    """One organization as the reply carries it: its five buckets in order,
-    its total, and its open documents oldest first."""
+    """One organization as the reply carries it: its id — so two
+    organizations sharing a name stay two rows apart — its five buckets in
+    order, its total, and its open documents oldest first."""
     return {
+        "organization_id": row["organization_id"],
         "organization": row["organization"],
         "buckets": [
             {"bucket": bucket, "cents": row["buckets"][bucket]}

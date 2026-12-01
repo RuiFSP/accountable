@@ -32,9 +32,10 @@ function isCalendarDay(value: string): boolean {
 }
 
 /**
- * The day the page reads: one named in the query string when it is a real
+ * The day the page asks for: one named in the query string when it is a real
  * date no later than today, and today when it is absent, malformed or in the
- * future — so the URL drives the page and never drives it into an error
+ * future — so the URL drives the page and never drives it into an error; the
+ * field itself shows the reply's day, which is the day the books read
  * (accounting decision 22).
  */
 function chosenDay(value: string | null): string {
@@ -97,16 +98,17 @@ function AgedDocuments({ row }: { row: AgedRow }) {
   );
 }
 
-/** The list itself: one row per organization in the reply's order, its name a
- * button that opens its documents in place, and the grand total at the foot. */
+/** The list itself: one row per organization in the reply's order, keyed by
+ * the id two organizations sharing a name cannot share, its name a button
+ * that opens its documents in place, and the grand total at the foot. */
 function AgedTable({
   payload,
   open,
   onToggle,
 }: {
   payload: AgedBalancesPayload;
-  open: string | null;
-  onToggle: (organization: string) => void;
+  open: number | null;
+  onToggle: (organizationId: number) => void;
 }) {
   return (
     <table className="data-table aged-table">
@@ -119,14 +121,14 @@ function AgedTable({
       </thead>
       <tbody>
         {payload.rows.map((row) => (
-          <Fragment key={row.organization}>
+          <Fragment key={row.organization_id}>
             <tr>
               <td>
                 <button
                   type="button"
                   className="aged-toggle"
-                  aria-expanded={open === row.organization}
-                  onClick={() => onToggle(row.organization)}
+                  aria-expanded={open === row.organization_id}
+                  onClick={() => onToggle(row.organization_id)}
                 >
                   {row.organization}
                 </button>
@@ -136,7 +138,7 @@ function AgedTable({
               </td>
               <td className="num">{formatUsd(row.total_cents)}</td>
             </tr>
-            {open === row.organization ? <AgedDocuments row={row} /> : null}
+            {open === row.organization_id ? <AgedDocuments row={row} /> : null}
           </Fragment>
         ))}
       </tbody>
@@ -163,7 +165,7 @@ function AgedTable({
  */
 export default function AgedBalances() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<number | null>(null);
   const side: AgedSide =
     searchParams.get("side") === "suppliers" ? "suppliers" : "customers";
   const day = chosenDay(searchParams.get("day"));
@@ -173,6 +175,10 @@ export default function AgedBalances() {
     queryFn: () => accountingApi.agedBalances(side, day),
   });
   const payload = query.data;
+  // The date field shows the reply's day once it lands, not the one the
+  // reader's clock sent: a day later than the books' own today is read as
+  // today on the server (accounting decision 22), so the figures and the
+  // field always name the same day. While nothing has landed, the request's.
 
   const write = (changes: { side?: AgedSide; day?: string }) => {
     const next = new URLSearchParams(searchParams);
@@ -209,7 +215,7 @@ export default function AgedBalances() {
           <Field label="As of">
             <input
               type="date"
-              value={day}
+              value={payload ? payload.day : day}
               max={isoToday()}
               onChange={(event) => write({ day: event.target.value })}
             />
@@ -231,8 +237,8 @@ export default function AgedBalances() {
           <AgedTable
             payload={payload}
             open={open}
-            onToggle={(organization) =>
-              setOpen(open === organization ? null : organization)
+            onToggle={(organizationId) =>
+              setOpen(open === organizationId ? null : organizationId)
             }
           />
         </>
