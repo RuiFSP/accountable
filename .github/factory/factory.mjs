@@ -23,6 +23,7 @@ import { randomUUID } from "node:crypto";
 import console from "node:console";
 import process from "node:process";
 import { join } from "node:path";
+import { clearInterval, setInterval } from "node:timers";
 
 const env = process.env;
 const repo = env.GITHUB_REPOSITORY;
@@ -235,6 +236,24 @@ function push() {
   run("git", ["push", "-q", "--force", url, `HEAD:refs/heads/${branch()}`]);
 }
 
+// One stage's own budget. The run's 340 minutes belongs to the whole pipeline, so a stage that
+// hangs must not spend it: one that has produced no event for STALL_MINUTES is stuck, and one
+// running past its own ceiling is too slow to keep — either way the stage is killed and fails
+// like any other, and the branch keeps whatever it has committed. The ceilings are the stages'
+// real durations with headroom (test hung for 5h15m on issue 6; it normally takes about an hour).
+const STALL_MINUTES = 45;
+const CEILING_MINUTES = {
+  plan: 60,
+  design: 90,
+  "build-plan": 150,
+  build: 150,
+  test: 120,
+  "pull-request": 30,
+  review: 90,
+  "review-fix": 60,
+  finish: 30,
+};
+
 // One stage, run headlessly: opencode run --session creates the session or continues it, so a
 // stage that shares a session with an earlier one picks up where that stage left off. The output
 // is JSONL (step_start / tool_use / text / step_finish events): it is written to the run's
@@ -279,8 +298,30 @@ async function opencode(stageName) {
   });
   const chunks = [];
   let pending = "";
+  let lastEventAt = Date.now();
+  const startedAt = Date.now();
+  const ceiling = CEILING_MINUTES[stageName] ?? 150;
+  // The watchdog reads the events rather than only the clock: a stage quietly working is left
+  // alone however long it takes, while one that goes silent, or drags past its ceiling, is
+  // killed and says so in the log instead of spending the run's whole budget.
+  const watchdog = setInterval(() => {
+    const quiet = (Date.now() - lastEventAt) / 60_000;
+    const elapsed = (Date.now() - startedAt) / 60_000;
+    const reason =
+      quiet >= STALL_MINUTES
+        ? `no event for ${Math.floor(quiet)} minutes`
+        : elapsed >= ceiling
+          ? `${Math.floor(elapsed)} minutes, over its ${ceiling}-minute ceiling`
+          : null;
+    if (!reason) return;
+    console.error(
+      `::error::${stageName} is stuck: ${reason}. Killing it so the run's budget survives.`,
+    );
+    child.kill("SIGKILL");
+  }, 5_000);
   child.stdout.setEncoding("utf8");
   child.stdout.on("data", (chunk) => {
+    lastEventAt = Date.now();
     chunks.push(chunk);
     stream.write(chunk);
     // Report whole lines only: a chunk can split an event in half.
@@ -296,6 +337,7 @@ async function opencode(stageName) {
   const [status, signal] = await new Promise((resolve) => {
     child.on("exit", (code, why) => resolve([code, why]));
   });
+  clearInterval(watchdog);
   stream.end();
   const output = chunks.join("");
   summarize(output);

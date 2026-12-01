@@ -913,6 +913,15 @@ Issue #6's Test stage was killed by the 340-minute cap after 77 minutes with **n
 - **`course/instructions/FACTORY_WORKFLOW_week2day4.md`**: the `factory.mjs` bullet under "How the pieces fit" now says the events stream and the transcript is written as it goes.
 - The change takes effect from the next run: the run in flight extracted its scripts when it started.
 
+## Factory: a watchdog per stage (2026-12-01)
+
+Issue #6's Test stage hung: **5h15m** against a stage that normally takes about an hour (#3 65 min, #5 59 min), and the run died at the 340-minute cap with `Test` cancelled and everything after it skipped. Nothing in the ui-check path had moved — `ui-check.md` last changed on 11-19 and `5-test.md` never — so the hang was in the work rather than in a rule someone edited.
+
+- **`.github/factory/factory.mjs`** — every stage now carries a watchdog: no event for 45 minutes, or running past its own ceiling, kills the opencode process with an `::error::` naming which, and the stage then fails like any other. The ceilings are the stages' real durations with headroom — plan 60, design 90, build-plan 150, build 150, **test 120**, pull-request 30, review 90, review-fix 60, finish 30 — so one stage can no longer spend the whole run's budget. The branch keeps whatever it committed, and the restart is from that stage.
+- **Tested in the sandbox with the thresholds scaled down**: a stage that prints one event and then goes quiet is killed by the stall rule; one that keeps printing but over its ceiling is killed by the ceiling. Both leave `::error::test is stuck: …` and exit 1. The first attempt at that test hung until the harness's own timeout: the comparison floored quiet and elapsed to whole minutes, so a 0.02-minute threshold could never be satisfied. The comparison now runs in fractional minutes and only the message floors.
+- **`course/instructions/FACTORY_WORKFLOW_week2day4.md`**'s `factory.mjs` bullet carries the watchdog alongside the streaming change.
+- The run in flight had the streaming change but not this one, so it was cancelled and restarted from `test`: the next attempt runs with all three — a push after every stage, the streamed transcript, and the watchdog.
+
 ## Not started
 
 - The rest of `docs/spec.md`'s Out of scope list: roles and permissions, a phone layout, AI features, integrations, currencies other than US dollars, reports beyond profit and loss, tags and custom fields, changing the pipeline stages, import/export, more than one tax rate, and the other items listed there.
