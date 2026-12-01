@@ -68,9 +68,12 @@ Then the human gate: **you run `npm run check` locally and merge.**
   events stream to the run's log as they arrive and the transcript file is
   written as it goes, so the log shows the agent working while it works and a
   run killed mid-stage still leaves its transcript behind. Every stage also
-  carries a watchdog — no event for 45 minutes, or running past its own ceiling
-  (test: 120 minutes) — so a hung stage fails on its own and says why, instead
-  of spending the run's 340-minute budget in silence.
+  carries a watchdog — no event for 90 minutes, or running past its own ceiling
+  (test: 150 minutes) — so a hung stage fails on its own and says why, instead
+  of spending the run's 340-minute budget in silence. The stall limit is twice
+  the longest silence a healthy stage produces: a subagent's events are not
+  relayed to the parent, so the ui-check pass looks dead for as long as 48
+  minutes in the runs that succeeded.
 - `.github/factory/*.md` — the stage prompts (same prompts as the course's
   instructions). They always load from `main`, so a factory branch can't edit
   them.

@@ -239,15 +239,22 @@ function push() {
 // One stage's own budget. The run's 340 minutes belongs to the whole pipeline, so a stage that
 // hangs must not spend it: one that has produced no event for STALL_MINUTES is stuck, and one
 // running past its own ceiling is too slow to keep — either way the stage is killed and fails
-// like any other, and the branch keeps whatever it has committed. The ceilings are the stages'
-// real durations with headroom (test hung for 5h15m on issue 6; it normally takes about an hour).
-const STALL_MINUTES = 45;
+// like any other, and the branch keeps whatever it has committed.
+//
+// The stall limit is twice the longest silence a healthy stage has produced: opencode does not
+// relay a subagent's events to the parent's stdout, so the ui-check pass looks dead from here —
+// 48 minutes of it in the run that built profit and loss, 44 in the one that built journal, both
+// ending when the subagent came back. 45 minutes killed a healthy stage on issue 6's first
+// watchdogged run; 90 leaves them room while still catching a stage that stops for good. The
+// ceilings are the stages' real durations with headroom (test runs 58-65 minutes, and hung for
+// 5h15m on issue 6).
+const STALL_MINUTES = 90;
 const CEILING_MINUTES = {
   plan: 60,
   design: 90,
   "build-plan": 150,
   build: 150,
-  test: 120,
+  test: 150,
   "pull-request": 30,
   review: 90,
   "review-fix": 60,

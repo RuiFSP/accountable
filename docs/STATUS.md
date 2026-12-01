@@ -915,12 +915,22 @@ Issue #6's Test stage was killed by the 340-minute cap after 77 minutes with **n
 
 ## Factory: a watchdog per stage (2026-12-01)
 
-Issue #6's Test stage hung: **5h15m** against a stage that normally takes about an hour (#3 65 min, #5 59 min), and the run died at the 340-minute cap with `Test` cancelled and everything after it skipped. Nothing in the ui-check path had moved — `ui-check.md` last changed on 11-19 and `5-test.md` never — so the hang was in the work rather than in a rule someone edited.
+Issue #6's Test stage hung: **5h15m** against a stage that normally takes about an hour (#3 65 min, #5 59 min), and the run died at the 340-minute cap with `Test` cancelled and everything after it skipped. Nothing in the ui-check path had moved — `ui-check.md` last changed on 11-19 and `5-test.md` never — so the first reading was that the hang was in the work rather than in a rule someone edited. *The section below corrects that: the stage's silence was normal, and it was this change's own first threshold that killed the run after it.*
 
 - **`.github/factory/factory.mjs`** — every stage now carries a watchdog: no event for 45 minutes, or running past its own ceiling, kills the opencode process with an `::error::` naming which, and the stage then fails like any other. The ceilings are the stages' real durations with headroom — plan 60, design 90, build-plan 150, build 150, **test 120**, pull-request 30, review 90, review-fix 60, finish 30 — so one stage can no longer spend the whole run's budget. The branch keeps whatever it committed, and the restart is from that stage.
 - **Tested in the sandbox with the thresholds scaled down**: a stage that prints one event and then goes quiet is killed by the stall rule; one that keeps printing but over its ceiling is killed by the ceiling. Both leave `::error::test is stuck: …` and exit 1. The first attempt at that test hung until the harness's own timeout: the comparison floored quiet and elapsed to whole minutes, so a 0.02-minute threshold could never be satisfied. The comparison now runs in fractional minutes and only the message floors.
 - **`course/instructions/FACTORY_WORKFLOW_week2day4.md`**'s `factory.mjs` bullet carries the watchdog alongside the streaming change.
 - The run in flight had the streaming change but not this one, so it was cancelled and restarted from `test`: the next attempt runs with all three — a push after every stage, the streamed transcript, and the watchdog.
+
+## Factory: the watchdog's first threshold was wrong (2026-12-01)
+
+The watchdog killed issue #6's Test stage on its first run — `test is stuck: no event for 45 minutes` — minutes after `check:quick` passed and the ui-check subagent launched. The streamed transcript is what settled it, and it shows the rule was wrong rather than the stage:
+
+- **A silence during the ui-check is normal.** opencode does not relay a child session's events to the parent's stdout, so the parent looks dead for the whole subagent pass. In the two runs that succeeded that silence was **48 minutes** (profit and loss: `background_wait` at 14:26:26, then `step_start` at 15:14:43 and *"The ui-check found two findings, both caused by this change. Fixing them now"*) and **44 minutes** (journal). Both fall inside a 45-minute rule, which would have killed the profit-and-loss run three minutes before its subagent came back.
+- **The thresholds now come from those numbers:** `STALL_MINUTES` 45 → **90**, twice the longest healthy silence; `test`'s ceiling 120 → **150**, because the stage legitimately runs 58–65 minutes (#5 58, #3 65, #6 attempt 1 at 77 when the cap took it) and a large change's ui-check plus two `check:quick` runs plus the fixes sits close to two hours. Both still fail long before the 340-minute job cap.
+- **The original hang was real all the same:** attempt 2 produced no event for **5h15m**, against a healthy maximum of 48 minutes — that is the case the stall rule exists for.
+- **Evidence, from the transcripts rather than from memory:** run `46679297027`'s `test.jsonl` — 29 events over 2 minutes, last event the subagent launch at 15:30:50 — against `46409367541` (88 events, 48-minute gap) and `46409367508` (71 events, 44-minute gap), all three artifacts downloaded and measured.
+- What this cost: two Test restarts on issue 6 (attempt 3 lost 45 minutes of a healthy-looking stage), and what it bought: the diagnosis that neither of the earlier attempts could give, because neither the log nor the transcript existed until this change landed.
 
 ## Not started
 
