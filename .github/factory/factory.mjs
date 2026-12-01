@@ -12,16 +12,18 @@
 
 import {
   appendFileSync,
+  createWriteStream,
   existsSync,
   mkdirSync,
   readFileSync,
   writeFileSync,
 } from "node:fs";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import console from "node:console";
 import process from "node:process";
 import { join } from "node:path";
+import { clearInterval, setInterval } from "node:timers";
 
 const env = process.env;
 const repo = env.GITHUB_REPOSITORY;
@@ -106,6 +108,12 @@ const STAGES = {
     session: "build",
     commit: "Test: checks and ui-check",
     done: 4,
+    // The stage's deliverable. A tick on the checklist means the process exited, not that the work
+    // is there: the inline ui-check ran three minutes, wrote nothing and still ticked Test.
+    verify: () =>
+      existsSync(join("docs/changes", branch(), "ui-check.md"))
+        ? null
+        : `docs/changes/${branch()}/ui-check.md is missing — the ui-check report was never written, so this stage does not count`,
   },
   review: {
     prompt: "6-review.md",
@@ -234,10 +242,37 @@ function push() {
   run("git", ["push", "-q", "--force", url, `HEAD:refs/heads/${branch()}`]);
 }
 
+// One stage's own budget. The run's 340 minutes belongs to the whole pipeline, so a stage that
+// hangs must not spend it: one that has produced no event for STALL_MINUTES is stuck, and one
+// running past its own ceiling is too slow to keep — either way the stage is killed and fails
+// like any other, and the branch keeps whatever it has committed.
+//
+// The stall limit is twice the longest silence a healthy stage has produced: opencode does not
+// relay a subagent's events to the parent's stdout, so the ui-check pass looks dead from here —
+// 48 minutes of it in the run that built profit and loss, 44 in the one that built journal, both
+// ending when the subagent came back. 45 minutes killed a healthy stage on issue 6's first
+// watchdogged run; 90 leaves them room while still catching a stage that stops for good. The
+// ceilings are the stages' real durations with headroom (test runs 58-65 minutes, and hung for
+// 5h15m on issue 6).
+const STALL_MINUTES = 90;
+const CEILING_MINUTES = {
+  plan: 60,
+  design: 90,
+  "build-plan": 150,
+  build: 150,
+  test: 150,
+  "pull-request": 30,
+  review: 90,
+  "review-fix": 60,
+  finish: 30,
+};
+
 // One stage, run headlessly: opencode run --session creates the session or continues it, so a
 // stage that shares a session with an earlier one picks up where that stage left off. The output
-// is JSONL (step_start / text / step_finish events), logged as-is for the run's artifact.
-function opencode(stageName) {
+// is JSONL (step_start / tool_use / text / step_finish events): it is written to the run's
+// artifact as it arrives and every event is reported on the run's log as it arrives, so a run
+// killed mid-stage keeps its transcript and the log shows where the agent had got to.
+async function opencode(stageName) {
   const stage = STAGES[stageName];
   const state = loadState();
   state.sessions ??= {};
@@ -270,21 +305,89 @@ function opencode(stageName) {
   console.log(
     `OpenCode: ${stageName}, session ${state.sessions[stage.session]}`,
   );
-  const result = spawnSync("opencode", args, {
-    encoding: "utf8",
-    maxBuffer: 1 << 30,
+  const stream = createWriteStream(log, { flags: "w" });
+  const child = spawn("opencode", args, {
     stdio: ["ignore", "pipe", "inherit"],
   });
-  const output = result.stdout ?? "";
-  writeFileSync(log, output);
+  const chunks = [];
+  let pending = "";
+  let lastEventAt = Date.now();
+  const startedAt = Date.now();
+  const ceiling = CEILING_MINUTES[stageName] ?? 150;
+  // The watchdog reads the events rather than only the clock: a stage quietly working is left
+  // alone however long it takes, while one that goes silent, or drags past its ceiling, is
+  // killed and says so in the log instead of spending the run's whole budget.
+  const watchdog = setInterval(() => {
+    const quiet = (Date.now() - lastEventAt) / 60_000;
+    const elapsed = (Date.now() - startedAt) / 60_000;
+    const reason =
+      quiet >= STALL_MINUTES
+        ? `no event for ${Math.floor(quiet)} minutes`
+        : elapsed >= ceiling
+          ? `${Math.floor(elapsed)} minutes, over its ${ceiling}-minute ceiling`
+          : null;
+    if (!reason) return;
+    console.error(
+      `::error::${stageName} is stuck: ${reason}. Killing it so the run's budget survives.`,
+    );
+    child.kill("SIGKILL");
+  }, 5_000);
+  child.stdout.setEncoding("utf8");
+  child.stdout.on("data", (chunk) => {
+    lastEventAt = Date.now();
+    chunks.push(chunk);
+    stream.write(chunk);
+    // Report whole lines only: a chunk can split an event in half.
+    pending += chunk;
+    let end = pending.indexOf("\n");
+    while (end >= 0) {
+      const line = pending.slice(0, end);
+      pending = pending.slice(end + 1);
+      reportEvent(line);
+      end = pending.indexOf("\n");
+    }
+  });
+  const [status, signal] = await new Promise((resolve) => {
+    child.on("exit", (code, why) => resolve([code, why]));
+  });
+  clearInterval(watchdog);
+  stream.end();
+  const output = chunks.join("");
   summarize(output);
-  if (result.status !== 0) {
+  if (status !== 0) {
     const tail = output.trim().split("\n").slice(-3).join("\n");
     if (tail) console.log(`Last output:\n${tail}`);
     console.error(
-      `::error::OpenCode stopped with exit code ${result.status} in ${stageName}.`,
+      `::error::OpenCode stopped with exit code ${status ?? signal} in ${stageName}.`,
     );
-    process.exit(result.status ?? 1);
+    process.exit(status ?? 1);
+  }
+}
+
+// One line per event on the run's log, so the log shows the agent working while it works instead
+// of only when it finishes. Anything unparseable is left to the log itself.
+function reportEvent(line) {
+  let event;
+  try {
+    event = JSON.parse(line);
+  } catch {
+    return;
+  }
+  const at =
+    typeof event.timestamp === "number"
+      ? new Date(event.timestamp).toISOString().slice(11, 19)
+      : "";
+  const part = event.part ?? {};
+  if (event.type === "tool_use") {
+    const input = JSON.stringify(part.state?.input ?? {});
+    console.log(`[${at}] ${part.tool ?? "tool"} ${input.slice(0, 160)}`);
+  } else if (event.type === "text") {
+    const text = String(part.text ?? "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (text) console.log(`[${at}] ${text.slice(0, 300)}`);
+  } else if (event.type === "step_start") {
+    console.log(`[${at}] step`);
   }
 }
 
@@ -339,16 +442,44 @@ if (command === "start") {
   const stage = STAGES[arg];
   if (!stage) throw new Error(`No stage called ${arg}`);
   if (ORDER.includes(arg) && skipped(arg)) process.exit(0);
-  opencode(arg);
+  await opencode(arg);
   guardProtected();
   const message =
     typeof stage.commit === "function" ? stage.commit() : stage.commit;
   commitAll(message);
   push();
+  // Checked after the commit and the push, so a stage that did half its work keeps that half on
+  // the branch even when it fails this — the restart then picks up from here, not from nothing.
+  const problem = stage.verify?.();
+  if (problem) {
+    console.error(`::error::${problem}`);
+    process.exit(1);
+  }
   if (stage.done !== undefined && env.ISSUE_NUMBER) checklist(stage.done);
 } else if (command === "pull-request") {
   if (skipped("pull-request")) process.exit(0);
   push();
+  // A restart after this stage has already run must reuse the pull request it opened rather than
+  // fail on a second `gh pr create` — `from: test` is a normal restart once a PR exists.
+  const open = gh([
+    "pr",
+    "list",
+    "--head",
+    branch(),
+    "--base",
+    base,
+    "--state",
+    "open",
+    "--json",
+    "number",
+    "--jq",
+    "length",
+  ]).trim();
+  if (open !== "0") {
+    console.log(`A pull request for ${branch()} is already open — reusing it.`);
+    checklist(5);
+    process.exit(0);
+  }
   const intentPath = `docs/changes/${branch()}/intent.md`;
   const intent = existsSync(intentPath) ? readFileSync(intentPath, "utf8") : "";
   const body = `Built by the factory from #${env.ISSUE_NUMBER}. A review by a second agent and its fixes follow.\n\n${intent}`;
@@ -396,7 +527,7 @@ if (command === "start") {
   ]);
   checklist(CHECKLIST.length);
 } else if (command === "merge") {
-  opencode("merge");
+  await opencode("merge");
   if (existsSync(".git/MERGE_HEAD")) {
     git("add", "-A");
     git("commit", "-q", "--no-edit");
@@ -423,7 +554,7 @@ if (command === "start") {
     `The merging agent merged ${base} into this branch, and npm run check:quick passes.`,
   ]);
 } else if (command === "review-pr") {
-  opencode("review-pr");
+  await opencode("review-pr");
   const report = existsSync("review-report.md")
     ? readFileSync("review-report.md", "utf8")
     : "The reviewer wrote no report.";

@@ -64,7 +64,16 @@ Then the human gate: **you run `npm run check` locally and merge.**
   one stage per step, checklist comment on the issue, transcripts kept as the
   `factory-logs-<issue>` artifact.
 - `.github/factory/factory.mjs` — the orchestrator: branch naming, commits,
-  the `opencode run` call per stage, the checklist, the PR.
+  the `opencode run` call per stage, the checklist, the PR. Each stage's JSONL
+  events stream to the run's log as they arrive and the transcript file is
+  written as it goes, so the log shows the agent working while it works and a
+  run killed mid-stage still leaves its transcript behind. Every stage also
+  carries a watchdog — no event for 90 minutes, or running past its own ceiling
+  (test: 150 minutes) — so a hung stage fails on its own and says why, instead
+  of spending the run's 340-minute budget in silence. The stall limit is twice
+  the longest silence a healthy stage produces: a subagent's events are not
+  relayed to the parent, so the ui-check pass looks dead for as long as 48
+  minutes in the runs that succeeded.
 - `.github/factory/*.md` — the stage prompts (same prompts as the course's
   instructions). They always load from `main`, so a factory branch can't edit
   them.
@@ -326,6 +335,18 @@ from `plan` — which is what cost issues #4 and #6 their first runs.
 - **Screenshot specs rewrite the showcase PNGs on every test run** — date
   drift in the sample data, not a visual change; restore them before committing
   unless the visuals really changed.
+- **The Test stage does the ui-check itself, not through a subagent.** A child
+  session's events never reach the run's log, so a hung subagent looks like
+  plain silence until the watchdog kills the stage — which is what happened
+  three times in a row on one issue, with `check:quick` green each time.
+  `.github/factory/5-test.md` has the stage follow `.opencode/agents/ui-check.md`
+  inline instead, so its steps appear in the log as it works.
+- **A stage's tick is not its deliverable.** The first inline Test stage ran
+  three minutes, wrote no `ui-check.md` and still ticked ✓ — the checklist only
+  ever meant "opencode exited 0". `STAGES.test.verify` now checks the file
+  after the commit and the push and fails the stage without it, and
+  `pull-request` reuses an open PR so a restart from an earlier stage works
+  once a PR exists.
 - **The run needs a live subscription.** If it lapses mid-run the stage fails;
   renew, then restart from that stage.
 

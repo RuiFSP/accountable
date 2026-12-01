@@ -947,6 +947,50 @@ The three Important findings in `docs/changes/aged-balances/review.md`, each fix
 
 Proof: `npm run check:quick` exits 0 — **1233 unit tests (520 backend, 678 frontend, 35 script)**, backend coverage 98.42% (`routes/accounting.py` 100%, `books.py` 99%), frontend 93.63% statements / 88.45% branches / 93.53% functions / 93.62% lines, gitleaks clean, Prettier/ESLint (the one pre-existing `DataTable.tsx` warning)/ruff/`ty` clean.
 
+## Factory: the transcript streams (2026-12-01)
+
+Issue #6's Test stage was killed by the 340-minute cap after 77 minutes with **nothing to look at**: `opencode()` ran `spawnSync` with stdout piped and wrote `test.jsonl` only when the process exited, so the job log showed one line at the start and then silence, the artifact had no transcript for the stage, and the checklist only moves at a stage's end. Four ways to ask "where is it" and none of them answered.
+
+- **`.github/factory/factory.mjs`** — `opencode()` is async now: it `spawn`s the process, writes each chunk to the transcript file as it arrives, and reports one line per event on the run's log (`step`, `tool <name> <input>`, the agent's own text), with the event's own timestamp on it. The full output is still collected in memory for `summarize()`, and a non-zero exit still prints the tail and fails the stage.
+- **Proved in a sandbox** rather than by reading it: a fake `opencode` emitting four events two seconds apart, run under `timeout 4` — two report lines were in the log before the kill and two events were on disk in `test.jsonl`; a full run streamed all four, printed `Done in 0 min, 1 steps.`, committed `Test: checks and ui-check` and then called `push()`. The sandbox push failed only for want of `GITHUB_REPOSITORY` and a token.
+- **`course/instructions/FACTORY_WORKFLOW_week2day4.md`**: the `factory.mjs` bullet under "How the pieces fit" now says the events stream and the transcript is written as it goes.
+- The change takes effect from the next run: the run in flight extracted its scripts when it started.
+
+## Factory: a watchdog per stage (2026-12-01)
+
+Issue #6's Test stage hung: **5h15m** against a stage that normally takes about an hour (#3 65 min, #5 59 min), and the run died at the 340-minute cap with `Test` cancelled and everything after it skipped. Nothing in the ui-check path had moved — `ui-check.md` last changed on 11-19 and `5-test.md` never — so the first reading was that the hang was in the work rather than in a rule someone edited. *The section below corrects that: the stage's silence was normal, and it was this change's own first threshold that killed the run after it.*
+
+- **`.github/factory/factory.mjs`** — every stage now carries a watchdog: no event for 45 minutes, or running past its own ceiling, kills the opencode process with an `::error::` naming which, and the stage then fails like any other. The ceilings are the stages' real durations with headroom — plan 60, design 90, build-plan 150, build 150, **test 120**, pull-request 30, review 90, review-fix 60, finish 30 — so one stage can no longer spend the whole run's budget. The branch keeps whatever it committed, and the restart is from that stage.
+- **Tested in the sandbox with the thresholds scaled down**: a stage that prints one event and then goes quiet is killed by the stall rule; one that keeps printing but over its ceiling is killed by the ceiling. Both leave `::error::test is stuck: …` and exit 1. The first attempt at that test hung until the harness's own timeout: the comparison floored quiet and elapsed to whole minutes, so a 0.02-minute threshold could never be satisfied. The comparison now runs in fractional minutes and only the message floors.
+- **`course/instructions/FACTORY_WORKFLOW_week2day4.md`**'s `factory.mjs` bullet carries the watchdog alongside the streaming change.
+- The run in flight had the streaming change but not this one, so it was cancelled and restarted from `test`: the next attempt runs with all three — a push after every stage, the streamed transcript, and the watchdog.
+
+## Factory: the watchdog's first threshold was wrong (2026-12-01)
+
+The watchdog killed issue #6's Test stage on its first run — `test is stuck: no event for 45 minutes` — minutes after `check:quick` passed and the ui-check subagent launched. The streamed transcript is what settled it, and it shows the rule was wrong rather than the stage:
+
+- **A silence during the ui-check is normal.** opencode does not relay a child session's events to the parent's stdout, so the parent looks dead for the whole subagent pass. In the two runs that succeeded that silence was **48 minutes** (profit and loss: `background_wait` at 14:26:26, then `step_start` at 15:14:43 and *"The ui-check found two findings, both caused by this change. Fixing them now"*) and **44 minutes** (journal). Both fall inside a 45-minute rule, which would have killed the profit-and-loss run three minutes before its subagent came back.
+- **The thresholds now come from those numbers:** `STALL_MINUTES` 45 → **90**, twice the longest healthy silence; `test`'s ceiling 120 → **150**, because the stage legitimately runs 58–65 minutes (#5 58, #3 65, #6 attempt 1 at 77 when the cap took it) and a large change's ui-check plus two `check:quick` runs plus the fixes sits close to two hours. Both still fail long before the 340-minute job cap.
+- **The original hang was real all the same:** attempt 2 produced no event for **5h15m**, against a healthy maximum of 48 minutes — that is the case the stall rule exists for.
+- **Evidence, from the transcripts rather than from memory:** run `46679297027`'s `test.jsonl` — 29 events over 2 minutes, last event the subagent launch at 15:30:50 — against `46409367541` (88 events, 48-minute gap) and `46409367508` (71 events, 44-minute gap), all three artifacts downloaded and measured.
+- What this cost: two Test restarts on issue 6 (attempt 3 lost 45 minutes of a healthy-looking stage), and what it bought: the diagnosis that neither of the earlier attempts could give, because neither the log nor the transcript existed until this change landed.
+
+## Factory: the ui-check runs inline, after a local walk (2026-12-01)
+
+Three Test stages in a row on issue #6 died with the ui-check subagent launched and nothing after it — attempt 2 silent for 5h15m, attempt 3 killed by the watchdog's first (too tight) threshold, attempt 4 killed at 90 minutes. `check:quick` was green every time and `background_wait` was the last event: a child session's steps never reach the run's log, so there was nothing to look at.
+
+- **The product was ruled out by walking it by hand** on `aged-balances` in a browser here: all eleven routes settled in 646–839 ms with zero console errors and four to nine API calls each; the aged-balances page made exactly one API call on load, the date picker and the side switch wrote their query strings, a row expanded to `INV-0005` and collapsed again, and dark mode applied and survived a reload. Two things that looked like defects were not: Playwright's `check()` on the radio (a controlled input re-renders a tick after the click; a plain click switches it correctly) and `getByRole("menuitem")` (the theme choices are buttons inside a `group`).
+- **`.github/factory/5-test.md` now runs the check inline.** The stage reads `.opencode/agents/ui-check.md` and follows it itself instead of delegating: read-only, signed in through the made-up teammates, screenshots into `.playwright-mcp/`, findings grouped Broken / Off-brand / Spec mismatch, report written to `ui-check.md` — but every navigation and screenshot lands in the run's log, so the watchdog judges real progress and a hang would name the page it stopped on.
+- The walk took minutes by hand, which is the argument for it: nothing about the check is inherently slow or hazardous — only the invisible child session was.
+
+## Factory: the Test stage must show its report, and a restart reuses the PR (2026-12-01)
+
+The first inline Test stage ended after **three minutes**: it read the specs, ran `check:quick` green (519 backend + 676 frontend + 35 scripts), announced "Now the browser check. Getting the Playwright tool signatures first." — and then emitted its Playwright resize call as **plain text with an empty argument object** instead of a tool call. opencode exited 0, `factory.mjs` took that as success, ticked Test, and `commitAll` found nothing to commit. No `ui-check.md`, no `Test:` commit, a tick on the checklist.
+
+- **`STAGES.test.verify`** — after the commit and the push, the stage requires `docs/changes/<branch>/ui-check.md`; missing means `::error::…` and exit 1 with the checklist left on "(working)". The order is deliberate: commit first, so a stage that did half its work keeps that half on the branch and the restart picks up from there rather than from nothing.
+- **`pull-request` reuses an open pull request** — `gh pr list --head` first, and an existing one is ticked instead of failing on a second `gh pr create`. Without it, every restart `from: test` after the PR stage has run would die at the PR step — which is precisely the restart this change exists for.
+- **Proved in a sandbox**: `stage test` with no report → exit 1 naming the missing file; with the report → exit 0 and a `Test: checks and ui-check` commit; `pull-request` with a PR already open → "already open — reusing it.", exit 0.
+
 ## Not started
 
 - The rest of `docs/spec.md`'s Out of scope list: roles and permissions, a phone layout, AI features, integrations, currencies other than US dollars, reports beyond profit and loss — the balance sheet, tags and custom fields, changing the pipeline stages, import/export, more than one tax rate, and the other items listed there.
