@@ -73,7 +73,13 @@ export default function AgedBar({ row }: { row: AgedRow }) {
         >
           <XAxis type="number" hide />
           <YAxis type="category" dataKey="label" hide />
-          <Tooltip content={<AgedBarTooltip />} />
+          {/* The hover band wears a token like every other mark, not
+              Recharts' own default grey, which is a bright block in dark
+              mode. */}
+          <Tooltip
+            content={<AgedBarTooltip />}
+            cursor={{ fill: "var(--color-page)" }}
+          />
           {AGING_BUCKETS.map((bucket) => (
             <Bar
               key={bucket}

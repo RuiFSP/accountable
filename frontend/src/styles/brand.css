@@ -2903,6 +2903,13 @@ textarea:focus-visible {
   min-width: 180px;
 }
 
+/* The five-line tooltip is taller than a row, so it passes over the rows
+   below the hovered one: it sits above them rather than slipping behind
+   their bars, the way the taller charts' tooltips sit above their own grid. */
+.aged-table .recharts-tooltip-wrapper {
+  z-index: 5;
+}
+
 /* The documents opened in place sit on the page color rather than the panel. */
 .aged-documents td {
   background: var(--color-page);

@@ -105,6 +105,11 @@ describe("AgedBar", () => {
     expect(tooltip.getAttribute("aria-live")).toBe("assertive");
     expect(tooltip.getAttribute("style")).toContain("var(--color-panel)");
     expect(tooltip.getAttribute("style")).toContain("var(--color-ink)");
+    // The hover band wears the page token too, not Recharts' default grey,
+    // which is a near-white slab against the dark panel.
+    expect(
+      container.querySelector(".recharts-tooltip-cursor")?.getAttribute("fill"),
+    ).toBe("var(--color-page)");
     for (const [bucket, figure] of AGING_BUCKETS.map((bucket, index) => [
       bucket,
       `$${(index + 1) * 100}`,
