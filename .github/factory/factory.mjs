@@ -108,6 +108,12 @@ const STAGES = {
     session: "build",
     commit: "Test: checks and ui-check",
     done: 4,
+    // The stage's deliverable. A tick on the checklist means the process exited, not that the work
+    // is there: the inline ui-check ran three minutes, wrote nothing and still ticked Test.
+    verify: () =>
+      existsSync(join("docs/changes", branch(), "ui-check.md"))
+        ? null
+        : `docs/changes/${branch()}/ui-check.md is missing — the ui-check report was never written, so this stage does not count`,
   },
   review: {
     prompt: "6-review.md",
@@ -442,10 +448,38 @@ if (command === "start") {
     typeof stage.commit === "function" ? stage.commit() : stage.commit;
   commitAll(message);
   push();
+  // Checked after the commit and the push, so a stage that did half its work keeps that half on
+  // the branch even when it fails this — the restart then picks up from here, not from nothing.
+  const problem = stage.verify?.();
+  if (problem) {
+    console.error(`::error::${problem}`);
+    process.exit(1);
+  }
   if (stage.done !== undefined && env.ISSUE_NUMBER) checklist(stage.done);
 } else if (command === "pull-request") {
   if (skipped("pull-request")) process.exit(0);
   push();
+  // A restart after this stage has already run must reuse the pull request it opened rather than
+  // fail on a second `gh pr create` — `from: test` is a normal restart once a PR exists.
+  const open = gh([
+    "pr",
+    "list",
+    "--head",
+    branch(),
+    "--base",
+    base,
+    "--state",
+    "open",
+    "--json",
+    "number",
+    "--jq",
+    "length",
+  ]).trim();
+  if (open !== "0") {
+    console.log(`A pull request for ${branch()} is already open — reusing it.`);
+    checklist(5);
+    process.exit(0);
+  }
   const intentPath = `docs/changes/${branch()}/intent.md`;
   const intent = existsSync(intentPath) ? readFileSync(intentPath, "utf8") : "";
   const body = `Built by the factory from #${env.ISSUE_NUMBER}. A review by a second agent and its fixes follow.\n\n${intent}`;

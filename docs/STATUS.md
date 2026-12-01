@@ -940,6 +940,14 @@ Three Test stages in a row on issue #6 died with the ui-check subagent launched 
 - **`.github/factory/5-test.md` now runs the check inline.** The stage reads `.opencode/agents/ui-check.md` and follows it itself instead of delegating: read-only, signed in through the made-up teammates, screenshots into `.playwright-mcp/`, findings grouped Broken / Off-brand / Spec mismatch, report written to `ui-check.md` — but every navigation and screenshot lands in the run's log, so the watchdog judges real progress and a hang would name the page it stopped on.
 - The walk took minutes by hand, which is the argument for it: nothing about the check is inherently slow or hazardous — only the invisible child session was.
 
+## Factory: the Test stage must show its report, and a restart reuses the PR (2026-12-01)
+
+The first inline Test stage ended after **three minutes**: it read the specs, ran `check:quick` green (519 backend + 676 frontend + 35 scripts), announced "Now the browser check. Getting the Playwright tool signatures first." — and then emitted its Playwright resize call as **plain text with an empty argument object** instead of a tool call. opencode exited 0, `factory.mjs` took that as success, ticked Test, and `commitAll` found nothing to commit. No `ui-check.md`, no `Test:` commit, a tick on the checklist.
+
+- **`STAGES.test.verify`** — after the commit and the push, the stage requires `docs/changes/<branch>/ui-check.md`; missing means `::error::…` and exit 1 with the checklist left on "(working)". The order is deliberate: commit first, so a stage that did half its work keeps that half on the branch and the restart picks up from there rather than from nothing.
+- **`pull-request` reuses an open pull request** — `gh pr list --head` first, and an existing one is ticked instead of failing on a second `gh pr create`. Without it, every restart `from: test` after the PR stage has run would die at the PR step — which is precisely the restart this change exists for.
+- **Proved in a sandbox**: `stage test` with no report → exit 1 naming the missing file; with the report → exit 0 and a `Test: checks and ui-check` commit; `pull-request` with a PR already open → "already open — reusing it.", exit 0.
+
 ## Not started
 
 - The rest of `docs/spec.md`'s Out of scope list: roles and permissions, a phone layout, AI features, integrations, currencies other than US dollars, reports beyond profit and loss, tags and custom fields, changing the pipeline stages, import/export, more than one tax rate, and the other items listed there.

@@ -341,6 +341,12 @@ from `plan` — which is what cost issues #4 and #6 their first runs.
   three times in a row on one issue, with `check:quick` green each time.
   `.github/factory/5-test.md` has the stage follow `.opencode/agents/ui-check.md`
   inline instead, so its steps appear in the log as it works.
+- **A stage's tick is not its deliverable.** The first inline Test stage ran
+  three minutes, wrote no `ui-check.md` and still ticked ✓ — the checklist only
+  ever meant "opencode exited 0". `STAGES.test.verify` now checks the file
+  after the commit and the push and fails the stage without it, and
+  `pull-request` reuses an open PR so a restart from an earlier stage works
+  once a PR exists.
 - **The run needs a live subscription.** If it lapses mid-run the stage fails;
   renew, then restart from that stage.
 
