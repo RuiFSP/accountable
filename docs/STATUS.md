@@ -992,6 +992,16 @@ The first inline Test stage ended after **three minutes**: it read the specs, ra
 - **`pull-request` reuses an open pull request** — `gh pr list --head` first, and an existing one is ticked instead of failing on a second `gh pr create`. Without it, every restart `from: test` after the PR stage has run would die at the PR step — which is precisely the restart this change exists for.
 - **Proved in a sandbox**: `stage test` with no report → exit 1 naming the missing file; with the report → exit 0 and a `Test: checks and ui-check` commit; `pull-request` with a PR already open → "already open — reusing it.", exit 0.
 
+## Merges settled and the README caught up (2026-12-01)
+
+The three factory merges — profit and loss (#9), journal (#10) and aged balances (#11) — each ran the factory's stages but not `docs/IMPROVE.md`, which is the person's step at Deploy. This is that pass, on step 5's ground: the user-facing README.
+
+- **The README's feature list had no Accounting at all** — the eighth top-bar section, its four pages and the double-entry books behind them were missing, and the Dashboard bullet still described the Money section as the bills half only: no cash flow chart, no what-customers-owe half. It now carries an Accounting bullet (profit and loss, journal, ledgers, aged balances, balance sheet as the one page to come) and a Dashboard bullet naming the chart and both halves; "Where it stands" gains quote-to-invoice, the books, the three reports and the cash flow chart.
+- **`docs/spec.md` needed nothing** — every change's Design stage kept it current, down to the sentence naming Balance sheet as the one report page still to come.
+- **The showcase was refreshed from the merged app** (`96d9d75`): the dashboard's aging bars had moved onto the new ramp, so `assets/*.png` and `docs/changes/dark-mode/*.png` were showing the pre-change colors.
+- Housekeeping with it: the merged local branches `books` and `profit-and-loss` deleted, and `origin/aged-balances` auto-deleted by GitHub on the merge.
+- The gate before all of it: `npm run check` on `aged-balances` at `a5b2f7d` — exit 0, 520 backend / 678 frontend / 35 script / 115 end-to-end, backend coverage 98.38%.
+
 ## Not started
 
 - The rest of `docs/spec.md`'s Out of scope list: roles and permissions, a phone layout, AI features, integrations, currencies other than US dollars, reports beyond profit and loss — the balance sheet, tags and custom fields, changing the pipeline stages, import/export, more than one tax rate, and the other items listed there.

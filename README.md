@@ -8,7 +8,8 @@ A sales CRM for a small team, on the web — the everyday CRM essentials done we
 
 ## Features
 
-- **Dashboard** — revenue won in the last 12 months, open pipeline, expected revenue, overdue follow-ups, the sales funnel, recent activity and the follow-up list, all computed server-side from one endpoint, with the Money section's bills to pay, what's overdue, what's due soon and spending by category below the sales charts.
+- **Dashboard** — revenue won in the last 12 months, open pipeline, expected revenue, overdue follow-ups, the sales funnel, recent activity and the follow-up list, all computed server-side from one endpoint, and below them one Money section: the cash flow chart with its balance line and three-month forecast, what customers owe with its aging bars and the payments received, and what is owed to suppliers with bills to pay, overdue, due soon and spending by category.
+- **Accounting** — the double-entry books that every invoice, payment and bill posts to: the Profit and loss report with twelve months of revenue and expenses beside a bold profit line, a statement for a chosen month, quarter or year with each figure's change from the period before, and every figure opening the entries behind it; the Journal of every entry with account, date and search filters; each account's ledger with its balance over the last twelve months; and Aged balances for customers and suppliers in five aging buckets as of any day, its totals equal to Receivable and Payable. Balance sheet is the one report page still to come.
 - **Organizations, contacts, deals** — full list pages with search, sorting and filters, detail pages with a newest-first timeline, and add/edit dialogs.
 - **Products** — the price list of what the business sells, with unit prices, archive and restore instead of delete, and who added and last changed each one.
 - **Invoices and payments** — one invoice per won deal, issued with its number and due date from the payment terms, voided, and downloaded as a PDF in three designs; payments recorded against it with paid against still owed; the Invoices tab with search and status filters, the invoice panels on the deal and organization pages, and the Money section on the dashboard.
@@ -98,7 +99,7 @@ See [docs/specs/running.md](docs/specs/running.md) for both ways to run it.
 
 ## Where it stands
 
-Done and reviewed: the CRM MVP (accepted), multi-user sign-in on Supabase with attribution and search, products, company settings, light/dark/system themes, quotes, invoices and payments, bills, the quality harness (pre-commit hooks, turn-end checks, CI on every push) and the app deployed to Render.
+Done and reviewed: the CRM MVP (accepted), multi-user sign-in on Supabase with attribution and search, products, company settings, light/dark/system themes, quotes, invoices and payments, bills, quote-to-invoice, the double-entry books with profit and loss, the journal and aged balances, the cash flow chart, the quality harness (pre-commit hooks, turn-end checks, CI on every push) and the app deployed to Render.
 
 Next: the pieces deliberately left out for now — roles and permissions, mobile layout, AI features, integrations, currencies other than USD, tags, custom fields, import/export. The full list is in [docs/spec.md](docs/spec.md); the running log is [docs/STATUS.md](docs/STATUS.md).
 
