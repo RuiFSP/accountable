@@ -1099,6 +1099,12 @@ Render's deploy log printed `1 critical severity vulnerability` during its `npm 
 - Verified with the fix in place: `npm run audit` exits 0 on 0 vulnerabilities, and `npm run check:quick` stays green (534 backend, 726 frontend, 35 script).
 - The same log's other warning — one 1,180 kB JavaScript chunk — is left as a deliberate change: route-level splitting changes how every route loads and belongs to its own intent, not to a patch.
 
+## Code splitting, the intent written (2026-12-02)
+
+- `docs/changes/code-splitting/intent.md` written and read with `docs/spec.md`, taking up the one-big-chunk warning the deploy-audit section above left for its own intent: each section's code loads when its route is opened, the shell — sign-in, top bar, nav — carries only what it needs, one `Suspense` whose fallback is the pages' own muted "Loading…" line, and same routes, redirects, query strings and pages; the chunk table and the before/after numbers are recorded here from the build run when the change is built.
+- Four judgement calls recorded under **Decisions**, each one line: the quotes/invoices/bills panels wired into `DEAL_PANELS` and `ORGANIZATION_PANELS` lazy-load with the detail page that shows them instead of sitting in the initial chunk; the one `Suspense` wraps `<Routes>` inside `<main>` so the top bar stays on screen while a chunk arrives, with the pages' own `<p className="muted">Loading…</p>` as the fallback; a section is one dynamic import — its list page, tabs or reports and the detail pages behind it — so the chunk table shows one chunk per section and shared vendor chunks stay the bundler's to factor, with no `manualChunks` written; and `Settings` lazy-loads like any other page behind the user menu's link rather than joining the shell.
+- No plan or code yet — `plan.md` is next. Docs only, so no checks were run for this change.
+
 ## Not started
 
 - The rest of `docs/spec.md`'s Out of scope list: roles and permissions, a phone layout, AI features, integrations, currencies other than US dollars, reports beyond profit and loss, tags and custom fields, changing the pipeline stages, import/export, more than one tax rate, and the other items listed there.
