@@ -29,6 +29,7 @@ Frontend edited:
 - `frontend/src/pages/accounting/ProfitAndLoss.tsx` — its `DrillDown` becomes the shared `EntriesDialog`, with the page mapping its own entries to rows; `ProfitAndLoss.test.tsx` is untouched and is the guard that nothing moved.
 - `frontend/src/pages/accounting/Accounting.test.tsx` — the `PAGES` placeholder list empties with it, and balance sheet gains the case its siblings already have: no "Coming soon" line and exactly one read of its route.
 - `frontend/src/pages/accounting/ReportPlaceholder.tsx` — deleted: balance sheet was its last user, and no page promises what is coming any more.
+- `frontend/src/pages/accounting/Accounting.tsx` — comments only: the section's own note, rewritten now that all four pages are built. (This plan's first draft listed the file as untouched; the build edited it, which is what its review's nit 5 recorded.)
 - `frontend/src/styles/brand.css` — only what the walk finds missing: the two columns, the status line, the figure buttons and the slider, on the existing tokens (`accent-color: var(--color-sea-green-ink)` as the other inputs take it). No new color.
 
 End-to-end:
@@ -37,7 +38,7 @@ End-to-end:
 - `e2e/security.spec.ts` — `/api/accounting/balance-sheet` among the routes that refuse without a token.
 - Unchanged: `e2e/menu.spec.ts` (its path list already visits this page in both themes), the screenshot specs (they capture no Accounting page, so no PNG moves with this change), every other spec, and `backend/tests/test_every_route.py` (its sweep collects the new route in both copies by itself).
 
-Untouched: `frontend/src/routes.tsx` and `pages/Accounting.tsx` (the route and the four tabs already exist), `backend/app/db.py` and `backend/migrations/` (no schema), `backend/app/stats.py` (the dashboard's figures do not move), `backend/tests/test_books_checks.py` (frozen), `frontend/src/lib/charts.ts` (the bars are this page's own mapping, in `lib/balance.ts`), `package.json`, `pyproject.toml`, `uv.lock`, `scripts/` — no new dependency and no new script.
+Untouched: `frontend/src/routes.tsx` (the route and the four tabs already exist), `backend/app/db.py` and `backend/migrations/` (no schema), `backend/app/stats.py` (the dashboard's figures do not move), `backend/tests/test_books_checks.py` (frozen), `frontend/src/lib/charts.ts` (the bars are this page's own mapping, in `lib/balance.ts`), `package.json`, `pyproject.toml`, `uv.lock`, `scripts/` — no new dependency and no new script.
 
 Docs: `docs/STATUS.md` at the end. The specs were written at Design and change only if the build finds a conflict, fixed in the same change and said in `docs/STATUS.md`. `plan.md` changes only if the build moves it.
 
