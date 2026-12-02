@@ -5,6 +5,7 @@ import {
   AGING_BUCKETS,
   AGING_COLORS,
   agingBucket,
+  agingColor,
   balanceCents,
   daysOverdue,
   displayStatus,
@@ -94,6 +95,17 @@ describe("aging", () => {
     ]);
     for (const color of Object.values(AGING_COLORS)) {
       expect(color).toMatch(/^var\(--color-[a-z-]+\)$/);
+    }
+  });
+
+  it("gives a bucket it does not know a defined color from the same ramp", () => {
+    // An unexpected string from the API must still paint a segment rather
+    // than hand back undefined and leave it invisible — the accessor is the
+    // only way a page takes a color from a bucket it was given.
+    expect(agingColor("91 to 120")).toBe(AGING_COLORS["over 90"]);
+    expect(agingColor("")).toBe(AGING_COLORS["over 90"]);
+    for (const bucket of AGING_BUCKETS) {
+      expect(agingColor(bucket)).toBe(AGING_COLORS[bucket]);
     }
   });
 });

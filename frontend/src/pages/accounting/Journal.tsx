@@ -126,7 +126,9 @@ export default function Journal() {
 
       {query.isError ? (
         <p className="form-error" role="alert">
-          Could not load entries.
+          {query.error instanceof Error
+            ? query.error.message
+            : "Could not load entries."}
         </p>
       ) : query.isLoading ? (
         <p className="muted">Loading…</p>

@@ -11,7 +11,7 @@ whole page stands on the rows adding up to Receivable and Payable
 from datetime import date, timedelta
 
 import pytest
-from app import auth, books, db
+from app import auth, books, db, invoice_state
 from sqlalchemy import create_engine, func, select
 
 ALEX = auth.TEAMMATES[0]["email"]
@@ -598,6 +598,22 @@ def test_the_suppliers_side_reads_payable(client, engine):
             reply["totals"]["total_cents"]
             == books.balance(connection, "payable", DAY)["balance_cents"]
         )
+
+
+def test_a_day_with_nothing_outstanding_answers_the_empty_reply(client, engine):
+    # A day before the fixture's first entry: no line dated on or before it,
+    # so the route's own zero path answers — empty rows, the five buckets
+    # each zero and a zero total — which the page's empty line stands on.
+    before_everything = DAY - timedelta(days=200)
+    for side in ("customers", "suppliers"):
+        reply = _reply(client, side=side, day=before_everything)
+        assert reply["rows"] == []
+        assert reply["totals"] == {
+            "buckets": [
+                {"bucket": bucket, "cents": 0} for bucket in invoice_state.AGING_BUCKETS
+            ],
+            "total_cents": 0,
+        }
 
 
 def test_no_day_means_today_and_a_later_day_is_read_as_today(client, engine):

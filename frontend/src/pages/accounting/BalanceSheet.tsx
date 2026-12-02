@@ -28,16 +28,16 @@ import { eventLabel } from "../../lib/pl";
 
 type Side = "left" | "right";
 
-/** Where the record behind a line lives: an invoice to its own page and a
- * bill to the Bills tab the way Profit and loss links them, a payment to the
- * invoice it paid and the opening balance to Settings — the path and label
- * the entries read carries with them. */
+/** Where the record behind a line lives: an invoice to its own page, a bill
+ * to its own page when the reply carries its path and to the Bills tab when
+ * it does not, a payment to the invoice it paid and the opening balance to
+ * Settings — the path and label the entries read carries with them. */
 function rowLink(entry: AccountEntry): RowLink {
   if (entry.record_kind === "invoice") {
     return { to: `/money/invoices/${entry.record_id}`, label: "Invoice" };
   }
   if (entry.record_kind === "bill") {
-    return { to: "/money/bills", label: "Bill" };
+    return { to: entry.record_path ?? "/money/bills", label: "Bill" };
   }
   const label =
     entry.record_label ??
@@ -257,6 +257,7 @@ export default function BalanceSheet() {
           totalLabel={totalOf(target)}
           rows={rowsFor(entriesQuery.data ?? [], target)}
           total={valueOf(payload, target)}
+          empty="No entries on this day."
           loading={entriesQuery.isPending}
           error={entriesQuery.isError}
           onClose={() => setTarget(null)}

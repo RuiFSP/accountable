@@ -33,6 +33,9 @@ interface Props {
   rows: EntryRow[];
   /** The figure the list totals, as the page shows it. */
   total: number;
+  /** What an empty list says: the period wording by default, passed over as
+   * a point-in-time sentence where the dialog is titled by one day. */
+  empty?: string;
   loading: boolean;
   error: boolean;
   onClose: () => void;
@@ -50,6 +53,7 @@ export default function EntriesDialog({
   totalLabel,
   rows,
   total,
+  empty = "No entries in this period.",
   loading,
   error,
   onClose,
@@ -63,7 +67,7 @@ export default function EntriesDialog({
       ) : loading ? (
         <p className="muted">Loading…</p>
       ) : rows.length === 0 ? (
-        <p className="muted">No entries in this period.</p>
+        <p className="muted">{empty}</p>
       ) : (
         <>
           <ul className="link-list pl-entries">

@@ -99,7 +99,7 @@ function entry(
     recordKind === "invoice" || recordKind === "payment"
       ? `/money/invoices/${recordKind === "invoice" ? recordId : 7}`
       : recordKind === "bill"
-        ? "/money/bills"
+        ? `/money/bills/${recordId}`
         : "/settings";
   const label =
     recordKind === "settings"
@@ -566,10 +566,44 @@ describe("the balance sheet page", () => {
     fireEvent.click(cash);
 
     const dialog = await screen.findByRole("dialog");
+    // The dialog is titled by one day, so the empty line is about that day
+    // rather than Profit and loss's period.
     expect(
-      await within(dialog).findByText("No entries in this period."),
+      await within(dialog).findByText("No entries on this day."),
     ).toBeTruthy();
     expect(within(dialog).queryByRole("listitem")).toBeNull();
+  });
+
+  it("links a bill row to the bill itself", async () => {
+    renderPage();
+    const payable = await screen.findByRole("button", {
+      name: "Payable: $200",
+    });
+
+    fireEvent.click(payable);
+
+    const dialog = await screen.findByRole("dialog");
+    // The entries read already carries the bill's own path, so a click
+    // reaches the bill rather than stopping at the Bills tab.
+    const bill = await within(dialog).findByRole("link", { name: "Bill" });
+    expect(bill.getAttribute("href")).toBe("/money/bills/9");
+  });
+
+  it("keeps the Bills tab as the fallback for a bill row with no path", async () => {
+    vi.mocked(api.accounting.entriesFor).mockImplementation(async (accounts) =>
+      BOOK.filter(
+        (row) => accounts.includes(row.account) && row.record_kind === "bill",
+      ).map((row) => ({ ...row, record_path: undefined })),
+    );
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Payable: $200" }),
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    const bill = await within(dialog).findByRole("link", { name: "Bill" });
+    expect(bill.getAttribute("href")).toBe("/money/bills");
   });
 
   it("keeps the dialog open and says why when the entries fail", async () => {
