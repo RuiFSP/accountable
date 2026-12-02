@@ -2,30 +2,16 @@
 
 Today you build the capstone yourself: an AI Copilot for Accountable, a panel where you ask questions about your CRM and books in plain English and have it make changes for you. You write its intent and take it through the same stages as before, then deploy it to Render. You can build it on any version of Accountable you like, including your own build from Week 1.
 
-## Start from any branch
+## Start from our main
 
-The Copilot works on any version of Accountable from the end of Week 1 on, since today's prompts use the reviewer and ui-check subagents and the Render setup from Week 1 Day 5. Pick whichever you like:
-
-- **Your own build.** If you built Accountable yourself in Week 1, it's on your `main` with anything you've added since, and you can start right there, whatever state it's in.
-- **Any of my branches from `week1day5-end` on.** That's Week 1's CRM with sign-in, or one of the Week 2 branches with products, quotes, invoices, bills or the books. The README lists them all.
-
-To start from your own `main`:
+We build on this fork's own `main`: it carries the books, the eight top-bar sections, the four accounting reports and the factory itself. Nothing else is needed — Ed's branches from `week1day5-end` on are reference only, reached through the `upstream` remote (`git log upstream/week2day5-end` to look, never to build on: our `main` is ahead of them everywhere else).
 
 ```
 git checkout main
 git checkout -b copilot
 ```
 
-To start from one of my branches, this keeps your own work on a branch called `my-week2day4` and moves your `main` onto my branch. Here it's `week2day4-end`, my Day 4 version, so put the branch you chose in its place:
-
-```
-git checkout main
-git branch my-week2day4
-git checkout --no-track -B main origin/week2day4-end
-git checkout -b copilot
-```
-
-Then run `npm run seed` and type `yes`, so your local database matches the branch.
+Then run `npm run seed` and type `yes`, so your local database matches.
 
 ## Get an OpenRouter key
 
@@ -42,6 +28,23 @@ OPENROUTER_API_KEY=your-key-here
 Your coding agent isn't allowed to read `.env`, so the key stays private.
 
 Free models allow 20 requests a minute, and 50 a day until you've bought at least $10 of credits, after which it's 1,000 a day. One answer from the Copilot can take several requests, one for each tool it uses.
+
+Three things make that key actually reach the app — the intent's Constraints name them, but here they are in one place:
+
+- **`scripts/env.mjs` must pass `OPENROUTER_API_KEY` through to `start`.** Today it passes only `DATABASE_URL`, `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`, so Render's value would be filtered out and the deployed Copilot would always report a missing key.
+- **`.env.example` carries an `OPENROUTER_API_KEY=` line** (that file is empty today).
+- **On Render it is an environment variable, never a `VITE_` value.** The build maps only the two Supabase settings; this key stays server-side, where the model call is made.
+
+This fork's hooks deny the agent any read or write of `.env`, so you paste the key by hand — which is what step 3 above asks for anyway.
+
+## How we run the stages
+
+The intent is yours; the stages are the factory's. Write the intent, open an issue with it as the body, add the `factory` label, and Plan → Design → Build plan → Build → Test → review → review fixes run on GitHub's runner — a second agent reviews, the ui-check runs, and a person gates the merge with the full `npm run check`. `FACTORY_WORKFLOW_week2day4.md` describes that machinery. The prompts below are what each stage runs, so they still matter when you drive a stage by hand.
+
+Two differences from the prompts as written:
+
+- **OpenCode has no `/clear`.** A fresh session per stage is the factory's job (it gives each stage its own `--session`); if you drive a stage yourself, start a new session instead.
+- **Test runs `npm run check:quick` and does the ui-check inline.** The ui-check subagent stopped returning four times in a row on one issue, so the stage follows `.opencode/agents/ui-check.md` itself and every step lands in the run's log — and it cannot tick Test without writing `docs/changes/<branch>/ui-check.md`.
 
 ## Plan
 
@@ -72,10 +75,14 @@ git add .
 git commit -m "Plan: intent.md agreed"
 ```
 
+With the factory, the intent goes in the **issue body** instead: the Plan stage writes `docs/changes/copilot/intent.md` from it and commits `Plan: intent.md agreed` itself — the same file and the same message the prompt above produces.
+
 ## Design
 
 ```
 Read the intent for this branch, in docs/changes/, and update docs/spec.md and the area files in docs/specs/ so they describe the product with this change, as it will be once it's merged. Add an area file if the change needs one. Use the brand skill. List any concerns at the top of your reply.
+
+Spec before plan, for this change in particular: **"AI features" leaves `docs/spec.md`'s out-of-scope list** (or is narrowed to what still is), the summary describes the Copilot, `docs/specs/copilot.md` is added with its own decisions numbered from 1, and `docs/specs/company-settings.md` (the model column) and `docs/specs/design.md` (the migration and the route) take their lines.
 ```
 
 Resolve the concerns, then read the changes in VS Code's Source Control view. That diff is your design.
@@ -111,6 +118,8 @@ git commit -m "Build: the Copilot"
 
 ```
 Run npm run check and fix failures until it passes. Then use the ui-check subagent to check the pages this change adds or changes, signed in, and show me its report and the screenshots.
+
+The factory's version of this stage: `npm run check:quick`, then the ui-check **inline** (not the subagent), then `check:quick` again, with the report written to `docs/changes/copilot/ui-check.md` — and the stage fails if that file is missing. The runner has no `OPENROUTER_API_KEY`, so the check can verify only the missing-key state (criterion 6); the walk with a real key is the Deploy step below. The full `npm run check` is your gate, as always.
 ```
 
 If ui-check found problems that this change caused:
@@ -133,6 +142,8 @@ Start a fresh session, then:
 ```
 Use the reviewer subagent to review this branch against main. Report only, skip style.
 ```
+
+If the factory ran the stages, **the review and its fixes are already on the branch** — read `docs/changes/copilot/review.md` instead of running it again, and take its nits (the factory fixes Important only; nits are yours).
 
 ```
 Fix the Important findings from the review. Run npm run check when you're done. Leave the commits to me.
@@ -198,6 +209,8 @@ npm run dev
 `npm run seed` brings your local database up to date and puts the sample data back. It asks first, because it replaces what's in your local copy: type `yes`. The Copilot uses the OpenRouter key in your `.env`.
 
 ## Your assignment
+
+*(Not this pass: we are building the capstone only — the Copilot — and the CRM import below is left for another change. Kept here as the course wrote it.)*
 
 Add an import from Salesforce, Pipedrive or another CRM of your choice. First get some data out of it:
 
