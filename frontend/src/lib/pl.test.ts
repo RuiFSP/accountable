@@ -122,6 +122,17 @@ describe("stepping a period", () => {
       label: "2026",
     });
   });
+
+  it("clamps a future month, quarter or year to the one holding today", () => {
+    // A ?kind=&on= naming a period still to come reads as the period
+    // holding today, and a step from it goes no further than that period
+    // either (accounting decision 20) — never into a future of zeros.
+    for (const kind of ["month", "quarter", "year"] as const) {
+      const current = currentPeriod(kind, today);
+      expect(periodFromQuery(kind, "2027-05", today)).toEqual(current);
+      expect(nextPeriod(periodOf(kind, "2027-05"), today)).toEqual(current);
+    }
+  });
 });
 
 describe("periodFromQuery", () => {

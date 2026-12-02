@@ -26,6 +26,8 @@ Frontend edited:
 - `frontend/src/lib/invoice.ts` + `invoice.test.ts` — `AGING_COLORS: Record<AgingBucket, string>` beside `AGING_BUCKETS`, the five `var(--color-*)` tokens in the ramp of look-and-feel decision 32, with a test that it covers every bucket; `colors.test.ts` already keeps every literal in `brand.css`.
 - `frontend/src/pages/Dashboard.tsx` + `Dashboard.test.tsx` — the aging fills take `AGING_COLORS[row.bucket]` instead of the index-based two colors, and the test pins all five (dashboard decision 6).
 - `frontend/src/pages/accounting/Accounting.test.tsx` — aged balances leaves the placeholder list (balance sheet keeps its copy and the "makes no request" case) and gains a case of its own: no "Coming soon" line and exactly one read of the aged-balances route.
+- `frontend/src/pages/Accounting.tsx` — the section's doc comment rewritten: each page was "a report to come", now only the one page still to come says so, and every page's figures are already served by `/api/accounting`. Comment only.
+- `frontend/src/pages/accounting/ReportPlaceholder.tsx` — the same comment narrowed to the one page still to come, and the placeholder no longer claims all four pages hold its shape. Comment only.
 - `frontend/src/styles/brand.css` — only what the walk finds missing: the table's rows, the expansion, the totals row and the strip, on the existing tokens; the switch, the legend chips and the date field reuse what Profit and loss and the Journal already styled. No new color.
 
 End-to-end:
@@ -35,7 +37,7 @@ End-to-end:
 - `e2e/screenshots.spec.ts` and `e2e/readme-shots.spec.ts` — run directly (check:quick skips the end-to-end, so the build runs these two by name) and their bytes committed: the dashboard's aging bars change color, so `docs/changes/dark-mode/*.png` and `assets/*.png` change with them.
 - Unchanged: `e2e/menu.spec.ts` (its path list already visits this page in both themes), `e2e/dashboard.spec.ts` (its figures are read through the API), `backend/tests/test_every_route.py` (its sweep collects the new route by itself).
 
-Untouched: `frontend/src/routes.tsx` and `pages/Accounting.tsx` (the route and the four tabs already exist), `ReportPlaceholder.tsx` and `BalanceSheet.tsx` (the one placeholder left), `backend/app/db.py` and `backend/migrations/` (no schema), `backend/app/stats.py` (the dashboard's aging figures are unchanged — only their colors move, on the frontend), `backend/tests/test_books_checks.py` (frozen), `package.json`, `pyproject.toml`, `uv.lock`, `scripts/` — no new dependency and no new script.
+Untouched: `frontend/src/routes.tsx` (the route and the four tabs already exist), `BalanceSheet.tsx` (the one placeholder left), `backend/app/db.py` and `backend/migrations/` (no schema), `backend/app/stats.py` (the dashboard's aging figures are unchanged — only their colors move, on the frontend), `backend/tests/test_books_checks.py` (frozen), `package.json`, `pyproject.toml`, `uv.lock`, `scripts/` — no new dependency and no new script.
 
 Docs: `docs/STATUS.md` at the end. The specs were written at Design and change only if the build finds a conflict, fixed in the same change and said in `docs/STATUS.md`. `plan.md` changes only if the build moves it.
 

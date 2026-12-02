@@ -142,10 +142,20 @@ export function previousPeriod(period: Period): Period {
 /** The period one step later of the same kind, stopping at the period that
  * holds today so the forward arrow can go no further. */
 export function nextPeriod(period: Period, today: Date = new Date()): Period {
-  if (isCurrentPeriod(period, today)) {
-    return period;
+  const clamped = clampToCurrent(period, today);
+  if (isCurrentPeriod(clamped, today)) {
+    return clamped;
   }
-  return stepBy(period, STEP_MONTHS[period.kind]);
+  return stepBy(clamped, STEP_MONTHS[clamped.kind]);
+}
+
+/** A period after the one holding today read as that one, so a future
+ * anchor in the query string and a forward step both stop at today's
+ * period rather than stepping further into the future (accounting
+ * decision 20). */
+function clampToCurrent(period: Period, today: Date): Period {
+  const current = currentPeriod(period.kind, today);
+  return period.from > current.from ? current : period;
 }
 
 /** Whether the period is the one holding today, for stopping the arrow. */
@@ -171,9 +181,9 @@ function isMonthKey(value: string): boolean {
 }
 
 /** The period the query string names — a known kind with a real anchor
- * month — or the current month when the pair is absent or wrong, so a
- * refresh, a back click and a link from elsewhere all land on one period
- * (accounting decision 20). */
+ * month, a future one read as the period holding today — or the current
+ * month when the pair is absent or wrong, so a refresh, a back click and a
+ * link from elsewhere all land on one period (accounting decision 20). */
 export function periodFromQuery(
   kind: string | null,
   on: string | null,
@@ -181,7 +191,7 @@ export function periodFromQuery(
 ): Period {
   const known = kind !== null && PERIOD_KINDS.some((option) => option === kind);
   if (known && on !== null && isMonthKey(on)) {
-    return periodOf(kind as PeriodKind, on);
+    return clampToCurrent(periodOf(kind as PeriodKind, on), today);
   }
   return currentPeriod("month", today);
 }

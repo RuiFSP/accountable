@@ -39,6 +39,7 @@ Based on `docs/changes/journal/intent.md` (the bar, with its eleven decisions) a
 ### Frontend — edited
 
 - `frontend/src/pages/accounting/Journal.tsx` — the placeholder becomes the page: filters in the search params (account select from `lib/accounts.ts`, the two dates, the search box), the entries newest first through the shared rows, Load more, an empty line when a filter finds nothing.
+- `frontend/src/api/client.ts` — `api.bills.get`, the one line the build added beside the list read: `get: (id: number) => request<Bill>(\`/api/bills/${id}\`)`, so the bill's page reads its own record through the client.
 - `frontend/src/routes.tsx` — `/money/bills/:id` beside the invoice page, and `/accounting/ledger/:account` before the section's unknown-sub-path redirect (so `/accounting/ledger` with no key still lands on Profit and loss).
 - `frontend/src/pages/money/Invoice.tsx` — the Accounting panel below its payments, one query per source; `refresh()` also invalidates the `["entries"]` prefix, so recording or deleting a payment and voiding settle on the server's copy (AGENTS, every write).
 - `frontend/src/pages/money/BillsTab.tsx` — `onOpen` to the bill's page the way the invoices table has it, the bill number as the link the spec asks for (bills decision 7), its status view in `?status=` so back from a bill's page finds it again, and its mark paid, mark unpaid, edit and delete paths invalidate `["entries"]` too.

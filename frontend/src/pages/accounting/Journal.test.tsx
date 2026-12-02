@@ -282,4 +282,36 @@ describe("the Journal", () => {
     expect(await screen.findByText("No entries match.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
   });
+
+  it("shows the server's sentence when a read is refused", async () => {
+    // The route's own refusal — a backwards date range here — is the reason
+    // the read failed, and the page shows it rather than hiding it behind a
+    // generic line (the way Ledger.tsx does).
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 400,
+        json: async () => ({
+          detail: "The from date must be on or before the to date.",
+        }),
+      }),
+    );
+
+    renderJournal("/accounting/journal?from=2026-05-01&to=2026-04-01");
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(
+      "The from date must be on or before the to date.",
+    );
+  });
+
+  it("keeps the generic line when the failure carries no message", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue("the network went"));
+
+    renderJournal();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("Could not load entries.");
+  });
 });

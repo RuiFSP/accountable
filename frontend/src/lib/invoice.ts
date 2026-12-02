@@ -84,6 +84,15 @@ export const AGING_COLORS: Record<AgingBucket, string> = {
   "over 90": "var(--color-raspberry)",
 };
 
+/** The ramp's color for a bucket it knows — and a defined color, the
+ * ramp's alarming end, for one it does not. A cast at the call site would
+ * hand back `undefined` for an unexpected string from the API and paint an
+ * invisible segment, where the old index-based colors always painted. */
+export function agingColor(bucket: string): string {
+  const known = AGING_BUCKETS.find((candidate) => candidate === bucket);
+  return known ? AGING_COLORS[known] : AGING_COLORS["over 90"];
+}
+
 /** What is still owed: the total minus the payments. */
 export function balanceCents(totalCents: number, paidCents: number): number {
   return totalCents - paidCents;

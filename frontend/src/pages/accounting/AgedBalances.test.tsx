@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AgedBalancesPayload } from "../../api/accounting";
 import { isoToday } from "../../lib/dates";
-import { AGING_BUCKETS } from "../../lib/invoice";
+import { AGING_BUCKETS, AGING_COLORS } from "../../lib/invoice";
 import AgedBalances from "./AgedBalances";
 
 /**
@@ -221,9 +221,15 @@ describe("the Aged balances page", () => {
 
     const parts = Array.from(document.querySelectorAll(".aged-strip li"));
     expect(parts).toHaveLength(AGING_BUCKETS.length);
-    // A dot, the bucket's own name and its figure — never the color alone.
-    const named = parts.map((part) => {
-      expect(part.querySelector(".chip-dot")).toBeTruthy();
+    // A dot, the bucket's own name and its figure — never the color alone —
+    // and the dot wears that bucket's own place in the ramp, so the ramp on
+    // the strip is pinned rather than only the names over it.
+    const named = parts.map((part, index) => {
+      const dot = part.querySelector(".chip-dot");
+      expect(dot).toBeTruthy();
+      expect((dot as HTMLElement).style.background).toBe(
+        AGING_COLORS[AGING_BUCKETS[index]],
+      );
       return part.children[1].textContent;
     });
     expect(named).toEqual([...AGING_BUCKETS]);

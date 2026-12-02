@@ -11,7 +11,7 @@ import {
 import AgedBar from "../../components/AgedBar";
 import Field from "../../components/Field";
 import { formatDate, isoToday } from "../../lib/dates";
-import { AGING_COLORS, type AgingBucket } from "../../lib/invoice";
+import { agingColor } from "../../lib/invoice";
 import { formatUsd } from "../../lib/money";
 
 /** The two views, in the order the switch offers them. */
@@ -46,10 +46,6 @@ function chosenDay(value: string | null): string {
   return value > today ? today : value;
 }
 
-function bucketColor(bucket: string): string {
-  return AGING_COLORS[bucket as AgingBucket];
-}
-
 /** The five totals across the list, each named beside its own color, so no
  * color is the only name it carries and every part being filled shows
  * without hovering (intent decision). */
@@ -60,7 +56,7 @@ function AgedStrip({ payload }: { payload: AgedBalancesPayload }) {
         <li key={part.bucket}>
           <span
             className="chip-dot"
-            style={{ background: bucketColor(part.bucket) }}
+            style={{ background: agingColor(part.bucket) }}
             aria-hidden="true"
           />
           <span>{part.bucket}</span>

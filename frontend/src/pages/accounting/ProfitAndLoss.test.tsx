@@ -400,6 +400,34 @@ describe("the profit and loss page", () => {
     ).toBe(true);
   });
 
+  it("stops a future period in the query string at the one holding today", async () => {
+    // A hand-edited ?kind=&on= naming a period still to come: the page
+    // shows the period holding today rather than a future one of zeros,
+    // and the forward arrow has nowhere left to go (accounting decision
+    // 20).
+    renderPage("/accounting/profit-and-loss?kind=month&on=2099-05");
+    const today = new Date();
+    const current = currentPeriod("month", today);
+
+    expect(
+      await screen.findByRole("heading", {
+        name: `Statement for ${current.label}`,
+      }),
+    ).toBeTruthy();
+    await statementReady();
+    expect(api.accounting.profitAndLoss).toHaveBeenCalledWith(
+      current.from,
+      current.to,
+    );
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Next period",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+  });
+
   it("takes the same period from the query string on the mounted route", async () => {
     renderPage();
     const today = new Date();

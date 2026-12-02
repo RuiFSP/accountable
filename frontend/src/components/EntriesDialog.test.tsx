@@ -52,6 +52,7 @@ interface Props {
   onClose: () => void;
   rows?: EntryRow[];
   total?: number;
+  empty?: string;
   loading?: boolean;
   error?: boolean;
 }
@@ -60,6 +61,7 @@ function Harness({
   onClose,
   rows: given = rows(),
   total = -10_123,
+  empty,
   loading = false,
   error = false,
 }: Props) {
@@ -70,6 +72,7 @@ function Harness({
         totalLabel="Total Cash"
         rows={given}
         total={total}
+        empty={empty}
         loading={loading}
         error={error}
         onClose={onClose}
@@ -148,6 +151,19 @@ describe("EntriesDialog", () => {
     expect(screen.getByText("No entries in this period.")).toBeTruthy();
     expect(screen.queryByRole("listitem")).toBeNull();
     expect(screen.queryByText(/Total Cash/)).toBeNull();
+  });
+
+  it("says the sentence it is given when the list is empty", () => {
+    // A dialog titled by one day passes its own point-in-time wording; the
+    // Profit and loss page passes nothing and keeps the period wording.
+    renderDialog({
+      onClose: () => {},
+      rows: [],
+      empty: "No entries on this day.",
+    });
+
+    expect(screen.getByText("No entries on this day.")).toBeTruthy();
+    expect(screen.queryByText("No entries in this period.")).toBeNull();
   });
 
   it("closes it", () => {
