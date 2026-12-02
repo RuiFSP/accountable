@@ -1,6 +1,7 @@
 /**
  * The books' reads: the entries behind the Journal, the ledgers and the
- * panels, and the month figures behind a ledger's chart. Everything is read;
+ * panels, the month figures behind a ledger's chart, and the figures the
+ * Aged balances and Balance sheet pages show for a day. Everything is read;
  * nothing here posts, changes or deletes an entry.
  */
 
@@ -114,6 +115,35 @@ export interface AgedBalancesPayload {
   totals: AgedTotals;
 }
 
+/** The six figures the balance sheet shows: the five accounts it carries
+ * and profit — the one entry that is not an account (accounting decision 26). */
+export type BalanceFigure =
+  | "cash"
+  | "receivable"
+  | "payable"
+  | "tax_payable"
+  | "owners_equity"
+  | "profit";
+
+/** One figure of the balance sheet: an account's key — or "profit" — and what
+ * it holds in its own direction at the end of the day read. */
+export interface BalanceSheetFigure {
+  account: BalanceFigure;
+  balance_cents: number;
+}
+
+/** What the one balance-sheet read answers with: the two sides in their
+ * order, both totals and the difference the page names when it is not zero. */
+export interface BalanceSheetPayload {
+  /** The day the figures were read for: the day actually read. */
+  day: string;
+  left: BalanceSheetFigure[];
+  right: BalanceSheetFigure[];
+  left_total_cents: number;
+  right_total_cents: number;
+  difference_cents: number;
+}
+
 /** How many entries a page holds, on both sides of the wire. */
 export const PAGE_SIZE = 50;
 
@@ -136,5 +166,10 @@ export const accountingApi = {
   agedBalances: (side: AgedSide, day: string) =>
     request<AgedBalancesPayload>(
       `/api/accounting/aged-balances${query({ side, day })}`,
+    ),
+  /** What the business owns against what it owes on one chosen day. */
+  balanceSheet: (day: string) =>
+    request<BalanceSheetPayload>(
+      `/api/accounting/balance-sheet${query({ day })}`,
     ),
 };

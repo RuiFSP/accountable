@@ -744,6 +744,48 @@ describe("api client accounting", () => {
     expect(rows.map((row) => row.credit_cents)).toEqual([10_000, 20_000]);
   });
 
+  it("reads a figure from the books' first entry with no lower bound", async () => {
+    const openPath = (account: string, offset = 0): string => {
+      const suffix = offset > 0 ? `&offset=${offset}` : "";
+      return `/api/accounting/entries?account=${account}&to=${to}&limit=200${suffix}`;
+    };
+    const replies: Record<string, unknown> = {
+      [openPath("receivable")]: page(
+        [
+          wholeEntry(5, "2025-12-01", "issue_invoice", [
+            line("receivable", 100_000, null),
+          ]),
+        ],
+        true,
+      ),
+      [openPath("receivable", 1)]: page([
+        wholeEntry(
+          9,
+          "2026-01-04",
+          "record_payment",
+          [line("receivable", null, 40_000)],
+          "payment",
+        ),
+      ]),
+    };
+    const fetchMock = vi.fn((url: string) =>
+      Promise.resolve({ ok: true, json: async () => replies[url] }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const rows = await api.accounting.entriesFor(["receivable"], "", to);
+
+    // No lower bound on the query at all: the list runs from the books' own
+    // first entry up to the day (accounting decision 27).
+    expect(fetchMock.mock.calls[0][0]).toBe(openPath("receivable"));
+    expect(fetchMock.mock.calls[0][0]).not.toContain("from=");
+    // The pages after the first are still read, so the list is whole.
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(rows.map((row) => row.entry_id)).toEqual([5, 9]);
+    // With a lower bound the path keeps it, which the case above — the same
+    // read asked with `from` — already holds.
+  });
+
   it("fails the whole list when one account's route refuses", async () => {
     const fetchMock = vi.fn((url: string) =>
       url.includes("expense_software")

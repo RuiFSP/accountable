@@ -2,7 +2,7 @@ from collections import Counter, defaultdict
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
-from app import auth, cashflow, db, documents, images, invoice_state, seed, stats
+from app import auth, books, cashflow, db, documents, images, invoice_state, seed, stats
 from app import months as month_buckets
 from sqlalchemy import create_engine, func, inspect, select
 
@@ -740,6 +740,55 @@ def test_the_unpaid_sample_bills_cover_every_aging_bucket(engine):
     assert due_dates
     buckets = {invoice_state.aging_bucket(due, today) for due in due_dates}
     assert buckets == set(invoice_state.AGING_BUCKETS)
+
+
+# The six figures the balance sheet shows, as the reply carries them.
+SHEET_FIGURES = (
+    "cash",
+    "receivable",
+    "payable",
+    "tax_payable",
+    "owners_equity",
+    "profit",
+)
+
+
+def _balance_stops(today: date) -> list[date]:
+    """The twelve stops the page's slider offers, computed the way the client
+    computes them (accounting decision 25): the last twelve calendar months'
+    ends, each clamped to today — so today is always the last stop and no stop
+    falls on a day the books have not reached — with a stop that would repeat
+    collapsed to one."""
+    stops = [
+        min(month_buckets.month_end(start), today)
+        for start in month_buckets.last_month_starts(today)
+    ]
+    return list(dict.fromkeys(stops))
+
+
+def test_the_sample_balance_sheet_is_full_at_every_stop(engine):
+    """Criterion 4: on a fresh copy, all six figures are above zero at each of
+    the twelve days the slider stops on, so the bars and the columns are full
+    from the first visit."""
+    seed.ensure_seeded(engine)
+    today = date.today()
+    stops = _balance_stops(today)
+
+    assert len(stops) == 12
+    assert stops == sorted(set(stops))
+    assert all(stop <= today for stop in stops)
+    assert stops[-1] == today
+
+    with engine.connect() as connection:
+        for day in stops:
+            sheet = books.balance_sheet(connection, day)
+            figures = {
+                row["account"]: row["balance_cents"]
+                for row in sheet["left"] + sheet["right"]
+            }
+            assert all(figures[name] > 0 for name in SHEET_FIGURES), (day, figures)
+            # Every entry balances, so the two sides agree on every stop too.
+            assert sheet["difference_cents"] == 0, day
 
 
 def test_activities_link_to_exactly_one_record(engine):

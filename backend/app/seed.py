@@ -69,7 +69,10 @@ PAYMENT_METHODS = ("bank_transfer", "card", "check", "cash", "other")
 WON_STORY: list[
     tuple[str, int | None, list[tuple] | None, int, bool, list[tuple[int, int]]]
 ] = [
-    ("Nimbus support desk", None, None, 2, True, [(40, 10), (60, 40)]),
+    # The year's oldest win, whose last share lands 90 days after the issue:
+    # the invoice is still owed at the balance sheet's second stop, whose own
+    # story row below is only a draft.
+    ("Nimbus support desk", None, None, 2, True, [(40, 10), (60, 90)]),
     ("Meridian guest CRM", None, None, 2, False, []),
     ("Lumen site analytics", None, None, 2, True, [(40, 10), (60, 40)]),
     ("Keystone compliance hub", None, None, 2, True, [(40, 10), (60, 40)]),
@@ -735,7 +738,11 @@ def _deals(org_ids: dict[str, int], contact_ids: dict[str, int]) -> list[dict]:
             "Uma Brooks",
             "Won",
             1_150_000,
-            -335,
+            # The year's oldest win closes far enough back that its invoice is
+            # issued before the balance sheet's first stop — the end of the
+            # month eleven months ago, at the very most 337 days behind today
+            # (test_seed.py's stop walk holds it there).
+            -345,
             0,
         ),
         # Work in flight for quotes and bills to sit beside.
@@ -1522,8 +1529,8 @@ def _bills(org_ids: dict[str, int]) -> list[dict]:
     # The occasional large one-off, each paid in its own month.
     one_off(
         "Vantage Software",
-        f"VS-{starts[3].year}-LIC",
-        8,
+        f"VS-{starts[5].year}-LIC",
+        6,
         10,
         15,
         "Software",
@@ -1652,6 +1659,19 @@ def _bills(org_ids: dict[str, int]) -> list[dict]:
         48_000,
         3_840,
         "Roof repairs to the building.",
+    )
+    # One from the window's first month still waiting: every bill of that
+    # month is otherwise settled within the week, so without this one Payable
+    # reads zero from the balance sheet's very first stop onwards (criterion
+    # 4).
+    bill(
+        "Riverview Property",
+        f"RP-{starts[0].year}-WINT",
+        starts[0] + timedelta(days=3),
+        "Office",
+        42_000,
+        3_360,
+        "Winter heating repairs.",
     )
     return rows
 

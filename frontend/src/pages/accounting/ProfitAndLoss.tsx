@@ -1,18 +1,19 @@
-import { useQuery, type UseQueryResult } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 
 import {
   api,
   type AccountEntry,
   type ProfitAndLossFigures,
 } from "../../api/client";
-import Modal from "../../components/Modal";
+import EntriesDialog, {
+  type EntryRow,
+  type RowLink,
+} from "../../components/EntriesDialog";
 import ProfitAndLossChart from "../../components/ProfitAndLossChart";
 import ProfitStatement from "../../components/ProfitStatement";
 import { profitAndLossRows } from "../../lib/charts";
-import { formatDate } from "../../lib/dates";
-import { formatUsd } from "../../lib/money";
 import {
   PERIOD_KINDS,
   PERIOD_TITLES,
@@ -92,64 +93,28 @@ function PeriodControls({ period, today, onKind, onStep }: ControlsProps) {
   );
 }
 
-/** The record behind a line, linked to its invoice page or the Bills tab. */
-function recordLink(entry: AccountEntry) {
+/** Where the record behind a line lives: an invoice to its own page, a bill
+ * to the Bills tab — the drill-down's links, kept exactly as they were. */
+function recordLink(entry: AccountEntry): RowLink {
   if (entry.record_kind === "invoice") {
-    return <Link to={`/money/invoices/${entry.record_id}`}>Invoice</Link>;
+    return { to: `/money/invoices/${entry.record_id}`, label: "Invoice" };
   }
   if (entry.record_kind === "bill") {
-    return <Link to="/money/bills">Bill</Link>;
+    return { to: "/money/bills", label: "Bill" };
   }
-  return <span>{entry.record_kind}</span>;
+  return { label: entry.record_kind };
 }
 
-/** The entries behind one figure for one period, each linked to its record
- * and signed the way it moves the figure, so the list totals it. */
-function DrillDown({
-  drill,
-  query,
-  onClose,
-}: {
-  drill: DrillDown;
-  query: UseQueryResult<AccountEntry[]>;
-  onClose: () => void;
-}) {
-  const entries = query.data ?? [];
-  return (
-    <Modal
-      title={`${figureLabel(drill.figure)} · ${drill.period.label}`}
-      onClose={onClose}
-    >
-      {query.isError ? (
-        <p className="form-error" role="alert">
-          Could not load the entries.
-        </p>
-      ) : query.isPending ? (
-        <p className="muted">Loading…</p>
-      ) : entries.length === 0 ? (
-        <p className="muted">No entries in this period.</p>
-      ) : (
-        <>
-          <ul className="link-list pl-entries">
-            {entries.map((entry) => (
-              <li key={`${entry.entry_id}-${entry.account}`}>
-                <span className="muted">{formatDate(entry.entry_date)}</span>
-                <span>{eventLabel(entry.event)}</span>
-                <span>{recordLink(entry)}</span>
-                <span className="num">
-                  {formatUsd(entryCents(entry, drill.figure))}
-                </span>
-              </li>
-            ))}
-          </ul>
-          <p className="pl-entries-total">
-            {totalLabel(drill.figure)}{" "}
-            <span className="num">{formatUsd(drill.total)}</span>
-          </p>
-        </>
-      )}
-    </Modal>
-  );
+/** The entries behind one figure for one period as the dialog's rows, each
+ * signed the way it moves the figure so the list totals it. */
+function drillRows(entries: AccountEntry[], figure: ProfitFigure): EntryRow[] {
+  return entries.map((entry) => ({
+    key: `${entry.entry_id}-${entry.account}`,
+    date: entry.entry_date,
+    description: eventLabel(entry.event),
+    link: recordLink(entry),
+    cents: entryCents(entry, figure),
+  }));
 }
 
 /**
@@ -293,9 +258,13 @@ export default function ProfitAndLoss() {
       </section>
 
       {drill ? (
-        <DrillDown
-          drill={drill}
-          query={entriesQuery}
+        <EntriesDialog
+          title={`${figureLabel(drill.figure)} · ${drill.period.label}`}
+          totalLabel={totalLabel(drill.figure)}
+          rows={drillRows(entriesQuery.data ?? [], drill.figure)}
+          total={drill.total}
+          loading={entriesQuery.isPending}
+          error={entriesQuery.isError}
           onClose={() => setDrill(null)}
         />
       ) : null}

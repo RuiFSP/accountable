@@ -1,5 +1,5 @@
 """The double-entry books: the fixed chart, how each event posts, how an undo
-reverses, and the five reads the accounting routes serve.
+reverses, and the six reads the accounting routes serve.
 
 An entry lands in the same transaction as the record it comes from, so neither
 exists without the other. Entries are never updated or deleted: an undo mirrors
@@ -10,6 +10,7 @@ the clock's, and names it in ``reverses_entry_id``.
 from __future__ import annotations
 
 from datetime import date
+from typing import TypedDict
 
 from fastapi import HTTPException
 from sqlalchemy import String, and_, case, exists, func, literal, or_, select
@@ -776,6 +777,88 @@ def _margin(profit_cents: int, revenue_cents: int) -> int | None:
     if revenue_cents == 0:
         return None
     return round(profit_cents * 100_000 / revenue_cents)
+
+
+# What the balance sheet carries on each side: the two accounts the business
+# owns, the three it owes the outside world, and profit — the one entry in the
+# right-hand column that is not an account (accounting decision 26).
+LEFT_ACCOUNTS: tuple[str, ...] = ("cash", "receivable")
+RIGHT_ACCOUNTS: tuple[str, ...] = ("payable", "tax_payable", "owners_equity")
+PROFIT = "profit"
+
+
+class _SheetRow(TypedDict):
+    """One figure as the reply carries it: the account's key — or "profit" —
+    and what it holds in its own direction."""
+
+    account: str
+    balance_cents: int
+
+
+def balance_sheet(connection, day: date) -> dict:
+    """What the business owns against what it owes at the end of the day asked
+    for, with the profit made so far (accounting decisions 25 and 26).
+
+    One grouped read over all twelve accounts' lines dated on or before the
+    day gives every account its balance in its own direction; the five the
+    sheet carries take theirs from it, and profit is Revenue's balance less
+    the six expense accounts' balances, since the books are never closed.
+    Because every entry balances, the twelve signed balances sum to zero, so
+    the two sides are equal by construction — and the reply carries their
+    difference all the same, so the page can say plainly when it is not zero.
+    """
+    balances = _sheet_balances(connection, day)
+    left = [_sheet_row(account, balances) for account in LEFT_ACCOUNTS]
+    right: list[_SheetRow] = [
+        *(_sheet_row(account, balances) for account in RIGHT_ACCOUNTS),
+        {"account": PROFIT, "balance_cents": _profit_to_date(balances)},
+    ]
+    left_total = sum(row["balance_cents"] for row in left)
+    right_total = sum(row["balance_cents"] for row in right)
+    return {
+        "day": day,
+        "left": left,
+        "right": right,
+        "left_total_cents": left_total,
+        "right_total_cents": right_total,
+        "difference_cents": left_total - right_total,
+    }
+
+
+def _sheet_balances(connection, day: date) -> dict[str, int]:
+    """Every account's balance at the end of the day, from one grouped read
+    over its lines: an account the books have never touched balances zero."""
+    totals = {account: (0, 0) for account in NATURES}
+    rows = connection.execute(
+        select(
+            db.journal_lines.c.account,
+            func.coalesce(func.sum(db.journal_lines.c.debit_cents), 0),
+            func.coalesce(func.sum(db.journal_lines.c.credit_cents), 0),
+        )
+        .select_from(_lines_join())
+        .where(db.journal_entries.c.entry_date <= day)
+        .group_by(db.journal_lines.c.account)
+    ).all()
+    for account, debits, credits in rows:
+        totals[account] = (int(debits), int(credits))
+    return {
+        account: _balance(account, debits, credits)
+        for account, (debits, credits) in totals.items()
+    }
+
+
+def _sheet_row(account: str, balances: dict[str, int]) -> _SheetRow:
+    """One figure as the reply carries it: the account's key and what it
+    holds in its own direction."""
+    return {"account": account, "balance_cents": balances[account]}
+
+
+def _profit_to_date(balances: dict[str, int]) -> int:
+    """Revenue's balance less the six expense accounts' balances: every cent
+    of one against every cent of the other, since the books are never closed."""
+    return balances["revenue"] - sum(
+        balances[account] for account in EXPENSE_ACCOUNTS.values()
+    )
 
 
 def aged_balances(connection, account: str, on: date) -> dict:

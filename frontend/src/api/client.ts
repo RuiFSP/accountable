@@ -419,6 +419,11 @@ export interface BookEntry {
   debit_cents: number | null;
   credit_cents: number | null;
   created_by: string | null;
+  /** Where the record's page lives and how the reply names it, read from
+   * the record when the request comes in: a payment to the invoice it paid,
+   * the opening balance to Settings. Null once the record is gone. */
+  record_path?: string | null;
+  record_label?: string | null;
 }
 
 /** One line with the account it sits on, so a list merged across accounts
@@ -642,19 +647,23 @@ function withRange(path: string, from?: string, to?: string): string {
  * few requests as one page can hold, and then the pages after it. */
 const FIGURE_LIMIT = 200;
 
-/** One page of one account's entries in a range, as the route answers it. */
+/** One page of one account's entries in a range, as the route answers it.
+ * An empty `from` means no lower bound at all: the list starts at the books'
+ * first entry and the parameter is left off the query (accounting
+ * decision 27). */
 function entriesPath(
   account: string,
   from: string,
   to: string,
   offset = 0,
 ): string {
-  const params = new URLSearchParams({
-    account,
-    from,
-    to,
-    limit: String(FIGURE_LIMIT),
-  });
+  const params = new URLSearchParams();
+  params.set("account", account);
+  if (from) {
+    params.set("from", from);
+  }
+  params.set("to", to);
+  params.set("limit", String(FIGURE_LIMIT));
   if (offset > 0) {
     params.set("offset", String(offset));
   }
@@ -678,7 +687,8 @@ function accountRow(account: string, entry: JournalEntry): AccountEntry | null {
 }
 
 /** Every entry one account holds in the range: the route pages them, so a
- * period longer than one page is still all of it. */
+ * period longer than one page is still all of it. With no lower bound the
+ * list runs from the books' first entry. */
 async function accountEntries(
   account: string,
   from: string,
@@ -702,7 +712,9 @@ async function accountEntries(
 
 /** The entries behind a figure that spans several accounts: the one route
  * asked once per account, in parallel, then merged and ordered by date and
- * entry — and they fail together, so a list is never a part-list. */
+ * entry — and they fail together, so a list is never a part-list. An empty
+ * `from` has the list start at the books' first entry, so a figure is read
+ * from there to the day and no further (accounting decision 27). */
 async function entriesFor(
   accounts: string[],
   from: string,

@@ -2,7 +2,8 @@
 reports: any account's balance on a given date, its totals month by month,
 the entries behind any figure — whole, newest first, with the record behind
 each one read from the record when the request comes in — the profit and
-loss figures for a range, and the aged balances on a day for either side.
+loss figures for a range, the aged balances on a day for either side, and
+the balance sheet on a day.
 
 The routes only read — nothing posts, changes or deletes an entry by hand —
 and every entry they return carries the record's kind and id, so a figure can
@@ -146,3 +147,23 @@ def account_aged_balances(side: Side = "customers", day: date | None = None) -> 
         "rows": figures["rows"],
         "totals": figures["totals"],
     }
+
+
+@router.get("/balance-sheet")
+def account_balance_sheet(day: date | None = None) -> dict:
+    """What the business owns against what it owes on the day asked for,
+    defaulting to today.
+
+    The two sides, the profit to date and their difference come from one read
+    of the journal lines dated on or before the day, so they agree while every
+    entry balances (accounting decision 26).
+
+    A day later than today is read as today rather than refused, and the
+    reply's day is the day actually read: the reader's local day can run ahead
+    of this server's clock, so their "today" would otherwise be read as a day
+    the books have not reached (accounting decision 22's rule).
+    """
+    today = date.today()
+    chosen = min(day or today, today)
+    with db.get_engine().connect() as connection:
+        return books.balance_sheet(connection, chosen)
