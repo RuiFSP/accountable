@@ -31,6 +31,7 @@
     "lint:backend": "npm run typecheck:backend && uv run ruff check backend && uv run ruff format --check backend",
     "format": "prettier --write . && uv run ruff format backend",
     "secrets": "gitleaks dir . --no-banner",
+    "audit": "npm audit --audit-level=high",
     "prepare": "lefthook install",
     "check:static": "npm run lint && npm run secrets",
     "check:quick": "node scripts/test-run.mjs check:quick:raw",
