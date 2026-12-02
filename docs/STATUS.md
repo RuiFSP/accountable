@@ -1042,12 +1042,21 @@ Implemented `docs/changes/balance-sheet/plan.md` phase by phase, with the tests 
 
 **Beyond the plan's file list, or correcting it:**
 
-- `plan.md` counted `figureAccounts`'s right-hand total as "nine"; counted from the code it is **ten** — the side's three accounts plus profit's seven, since decision 27 reads *every account on that side*. Both lines now say ten (AGENTS, Numbers in docs).
+- `plan.md` counted `figureAccounts`'s right-hand total as "nine"; counted from the code it is **ten** — the side's three accounts plus profit's seven, since decision 27 reads *every account on that side*. All three places `plan.md` counts it now say ten (AGENTS, Numbers in docs).
 - `frontend/src/pages/Accounting.tsx`, listed untouched, still carried the comment that "the one page still to come says plainly what it will show". It now says the four reports read their figures when they open. Comment only.
 - `BookEntry` gained optional `record_path`/`record_label`, which the entries read already sends: a payment row links to the invoice it paid and the opening balance to Settings, while Profit and loss keeps its own invoice and bill links exactly — the end-to-end still pins a bill's link at `/money/bills`.
 - A column total opens a dialog titled by its column ("What the business owns · Dec 2, 2026") with the foot reading `Total $X`, rather than the unreadable `Total What the business owns`.
 
 **Check:** `npm run check:quick` exits 0 — **1286 unit tests (533 backend, 718 frontend, 35 script)**, backend coverage 98.43% (`books.py` 99%, `routes/accounting.py` 100%), frontend 93.85% statements / 88.54% branches / 93.77% functions / 93.84% lines, gitleaks clean, Prettier/ESLint (the one pre-existing `DataTable.tsx` warning)/ruff/`ty` clean. The end-to-end specs this change touches were run here as the Proof names them: `accounting.spec.ts` 17/17, `security.spec.ts` 4/4 and `menu.spec.ts` 10/10 — the page in both themes — all green; the rest of the end-to-end suite with criterion 1's full `npm run check` is the lead's merge gate, as the plan sets out. The slowest backend test is 0.74s and the slowest frontend one 0.978s, neither of them this change's, so every unit test stays inside the intent's second.
+
+## Balance sheet review fixes (2026-12-02)
+
+The review in `docs/changes/balance-sheet/review.md` reported one Important finding and five nits. The Important one is fixed; the five nits stand as reported, for the person.
+
+- **`plan.md`'s risk 4 still counted the right column's fan-out as "nine".** `figureAccounts("right_total")` returns ten — the side's three accounts plus profit's seven, since decision 27 reads *every account on that side* — and two of the three places `plan.md` counts it had already been corrected, so the third was left saying nine while this file claimed all of them said ten. Risk 4 now says ten, and the sentence above it now says "all three places", so both the count and the claim come from the code (AGENTS, Numbers in docs).
+- **The five nits are left as the review wrote them:** decision 27's "signed in its own account's direction" against the figure-direction the lists actually use; a bill row linking to the Bills tab rather than the bill behind it; "No entries in this period." on a dialog titled by a single day; `plan.md`'s Untouched list still naming `pages/Accounting.tsx`, which the branch edits; and the root `README.md`'s "one report page still to come", whose pass is `docs/IMPROVE.md` step 5 at Deploy.
+
+**Check:** `npm run check:quick` exits 0 — 1286 unit tests (533 backend, 718 frontend, 35 script), backend coverage 98.40%, frontend 93.85% statements / 88.54% branches / 93.77% functions / 93.84% lines, gitleaks clean, Prettier/ESLint (the one pre-existing `DataTable.tsx` warning)/ruff/`ty` clean. (Both 98.43% and 98.40% were measured green here — 47 and 48 missed statements of 2,999 — so that figure moves by one line between runs.)
 
 ## Not started
 
