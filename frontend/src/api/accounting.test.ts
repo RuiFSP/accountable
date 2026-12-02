@@ -122,4 +122,31 @@ describe("accounting api", () => {
       { headers: { Accept: "application/json" } },
     );
   });
+
+  it("asks for the balance sheet on one chosen day", async () => {
+    const mocked = fetchMock({
+      day: "2026-06-15",
+      left: [{ account: "cash", balance_cents: 1_000 }],
+      right: [{ account: "profit", balance_cents: 1_000 }],
+      left_total_cents: 1_000,
+      right_total_cents: 1_000,
+      difference_cents: 0,
+    });
+    vi.stubGlobal("fetch", mocked);
+
+    const reply = await accountingApi.balanceSheet("2026-06-15");
+
+    expect(mocked).toHaveBeenCalledWith(
+      "/api/accounting/balance-sheet?day=2026-06-15",
+      { headers: { Accept: "application/json" } },
+    );
+    expect(reply.day).toBe("2026-06-15");
+    expect(reply.difference_cents).toBe(0);
+    await accountingApi.balanceSheet("2026-05-31");
+    expect(mocked).toHaveBeenNthCalledWith(
+      2,
+      "/api/accounting/balance-sheet?day=2026-05-31",
+      { headers: { Accept: "application/json" } },
+    );
+  });
 });

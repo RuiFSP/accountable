@@ -1,6 +1,9 @@
 import { expect, type APIRequestContext } from "@playwright/test";
 
+import { balanceStops, figureLabel } from "../frontend/src/lib/balance";
+import type { BalanceFigure } from "../frontend/src/api/accounting";
 import { monthLabel } from "../frontend/src/lib/charts";
+import { formatDate } from "../frontend/src/lib/dates";
 import { formatUsd } from "../frontend/src/lib/money";
 import {
   changeOf,
@@ -131,18 +134,28 @@ interface WholeEntry {
 
 /** One account's lines in a period, oldest first the way the page lists
  * them: the route answers with whole entries and pages them, so every page
- * is read and only this account's own line of each entry is kept. */
+ * is read and only this account's own line of each entry is kept. A period
+ * with no `from` runs from the books' first entry (accounting decision 27). */
 async function figureEntries(
   request: import("@playwright/test").APIRequestContext,
   account: string,
-  period: { from: string; to: string },
+  period: { from?: string; to: string },
 ): Promise<BookEntry[]> {
   const rows: BookEntry[] = [];
   let offset = 0;
   let hasMore = true;
   while (hasMore) {
+    const params = new URLSearchParams({
+      account,
+      to: period.to,
+      limit: "200",
+      offset: String(offset),
+    });
+    if (period.from) {
+      params.set("from", period.from);
+    }
     const response = await request.get(
-      `/api/accounting/entries?account=${account}&from=${period.from}&to=${period.to}&limit=200&offset=${offset}`,
+      `/api/accounting/entries?${params.toString()}`,
     );
     expect(response.ok(), await response.text()).toBe(true);
     const reply = (await response.json()) as {
@@ -726,39 +739,283 @@ test("clicking a row lists the open records behind it, each opening its page", a
   expect(consoleErrors()).toEqual([]);
 });
 
-test("the one page left still says what it will show, and the built ones do not", async ({
+interface BalanceFigureRow {
+  account: string;
+  balance_cents: number;
+}
+
+interface BalanceSheetReply {
+  day: string;
+  left: BalanceFigureRow[];
+  right: BalanceFigureRow[];
+  left_total_cents: number;
+  right_total_cents: number;
+  difference_cents: number;
+}
+
+/** The balance sheet on one day, read through the API. */
+async function balanceSheet(
+  request: import("@playwright/test").APIRequestContext,
+  day: string,
+): Promise<BalanceSheetReply> {
+  const response = await request.get(
+    `/api/accounting/balance-sheet?day=${day}`,
+  );
+  expect(response.ok(), await response.text()).toBe(true);
+  return (await response.json()) as BalanceSheetReply;
+}
+
+/** What a figure's button on the page is called: its name and its money. */
+function figureName(row: BalanceFigureRow): string {
+  return `${figureLabel(row.account as BalanceFigure)}: ${formatUsd(row.balance_cents)}`;
+}
+
+/** Every figure of a reply on the page, each in the column that carries it. */
+async function expectFigures(
+  page: import("@playwright/test").Page,
+  reply: BalanceSheetReply,
+): Promise<void> {
+  for (const [side, rows] of [reply.left, reply.right].entries()) {
+    for (const row of rows) {
+      await expect(
+        page
+          .locator(".balance-column")
+          .nth(side)
+          .getByRole("button", { name: figureName(row), exact: true }),
+        `${row.account} on ${reply.day}`,
+      ).toBeVisible();
+    }
+  }
+}
+
+/** What a reply must stand on (criterion 2): each of the five accounts
+ * equals the books' own balance route on that day, the totals sum their own
+ * sides, and the two sides agree. */
+async function expectTheBooksHold(
+  request: import("@playwright/test").APIRequestContext,
+  reply: BalanceSheetReply,
+): Promise<void> {
+  const figures = Object.fromEntries(
+    [...reply.left, ...reply.right].map((row) => [
+      row.account,
+      row.balance_cents,
+    ]),
+  );
+  for (const account of [
+    "cash",
+    "receivable",
+    "payable",
+    "tax_payable",
+    "owners_equity",
+  ]) {
+    expect(
+      await bookBalance(request, account, reply.day),
+      `${account} on ${reply.day}`,
+    ).toBe(figures[account]);
+  }
+  expect(reply.left_total_cents, `left total on ${reply.day}`).toBe(
+    figures.cash + figures.receivable,
+  );
+  expect(reply.right_total_cents, `right total on ${reply.day}`).toBe(
+    figures.payable +
+      figures.tax_payable +
+      figures.owners_equity +
+      figures.profit,
+  );
+  expect(reply.left_total_cents, reply.day).toBe(reply.right_total_cents);
+  expect(reply.difference_cents, reply.day).toBe(0);
+}
+
+/** The twelve days the slider stops on, the way the page works them out. */
+const STOPS = balanceStops();
+
+test("the balance sheet opens on today with its six figures, each the books' own", async ({
+  page,
+  request,
+}) => {
+  const consoleErrors = watchConsole(page);
+  const today = isoDaysFromNow(0);
+
+  // From the top bar, as a reader arrives: the page opens on today.
+  await page.goto("/");
+  await page.getByRole("link", { name: "Accounting" }).click();
+  await expect(page).toHaveURL(/\/accounting\/profit-and-loss$/);
+  await page.getByRole("link", { name: "Balance sheet" }).click();
+  await expect(page).toHaveURL(/\/accounting\/balance-sheet$/);
+  await expect(page.locator("#balance-day")).toHaveValue(
+    String(STOPS.length - 1),
+  );
+  await expect(page.locator(".balance-slider-day")).toHaveText(
+    formatDate(today),
+  );
+
+  const reply = await balanceSheet(request, today);
+  expect(reply.day).toBe(today);
+  const figures = Object.fromEntries(
+    [...reply.left, ...reply.right].map((row) => [
+      row.account,
+      row.balance_cents,
+    ]),
+  );
+  expect(Object.keys(figures)).toHaveLength(6);
+
+  // Each of the five accounts, both totals and the difference stand on the
+  // books (criterion 2)...
+  await expectTheBooksHold(request, reply);
+  // ...the page shows every figure of that reply, and says so plainly.
+  await expectFigures(page, reply);
+  await expect(page.locator(".balance-status")).toHaveText(
+    `Both sides balance at ${formatUsd(reply.left_total_cents)}.`,
+  );
+
+  // Six figures above zero, six segments drawn above the columns
+  // (criterion 4).
+  expect(
+    Object.values(figures).every((cents) => cents > 0),
+    JSON.stringify(figures),
+  ).toBe(true);
+  await expect(
+    page.locator(".balance-bars path.recharts-rectangle"),
+  ).toHaveCount(6);
+
+  expect(consoleErrors()).toEqual([]);
+});
+
+test("the slider redraws the figures for an earlier stop, set and by keyboard, and keeps it", async ({
+  page,
+  request,
+}) => {
+  const consoleErrors = watchConsole(page);
+  const index = STOPS.length - 3;
+  const stop = STOPS[index];
+  const previous = STOPS[index - 1];
+
+  // Set to the stop directly: the URL names the day, the handle sits on it
+  // and the figures are that day's books.
+  await page.goto(`/accounting/balance-sheet?day=${stop}`);
+  await expect(page.locator("#balance-day")).toHaveValue(String(index));
+  await expect(page.locator(".balance-slider-day")).toHaveText(
+    formatDate(stop),
+  );
+  const atStop = await balanceSheet(request, stop);
+  await expectTheBooksHold(request, atStop);
+  await expectFigures(page, atStop);
+
+  // The keyboard path: focus the handle and step back one stop.
+  await page.locator("#balance-day").focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(page).toHaveURL(new RegExp(`day=${previous}$`));
+  await expect(page.locator("#balance-day")).toHaveValue(String(index - 1));
+  await expect(page.locator(".balance-slider-day")).toHaveText(
+    formatDate(previous),
+  );
+  const atPrevious = await balanceSheet(request, previous);
+  await expectTheBooksHold(request, atPrevious);
+  await expectFigures(page, atPrevious);
+  // The figures moved: the two stops are not the same day's books.
+  expect(atPrevious.left_total_cents).not.toBe(atStop.left_total_cents);
+
+  // Refresh keeps it...
+  await page.reload();
+  await expect(page.locator("#balance-day")).toHaveValue(String(index - 1));
+  await expect(page.locator(".balance-slider-day")).toHaveText(
+    formatDate(previous),
+  );
+
+  // ...and back returns to the stop before it.
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`day=${stop}$`));
+  await expect(page.locator("#balance-day")).toHaveValue(String(index));
+
+  expect(consoleErrors()).toEqual([]);
+});
+
+test("clicking a figure lists the entries the books hold for it up to that stop, totalling it", async ({
+  page,
+  request,
+}) => {
+  const consoleErrors = watchConsole(page);
+  const stop = STOPS[STOPS.length - 3];
+  const reply = await balanceSheet(request, stop);
+  const cash = reply.left.find((row) => row.account === "cash")!;
+
+  await page.goto(`/accounting/balance-sheet?day=${stop}`);
+  const cashButton = page
+    .locator(".balance-column")
+    .nth(0)
+    .getByRole("button", { name: figureName(cash), exact: true });
+  await expect(cashButton).toBeVisible();
+
+  // Every line on Cash from the books' first entry up to that stop, with no
+  // lower bound at all (criterion 3, accounting decision 27).
+  const rows = await figureEntries(request, "cash", { to: stop });
+  expect(rows.length).toBeGreaterThan(0);
+  await cashButton.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("listitem")).toHaveCount(rows.length);
+
+  // The list totals the figure it came from, and every row links to the
+  // record behind it.
+  expect(await dialogTotal(dialog)).toBe(cash.balance_cents);
+  const links = dialog.locator("li a");
+  await expect(links).toHaveCount(rows.length);
+  for (let index = 0; index < rows.length; index += 1) {
+    expect(await links.nth(index).getAttribute("href")).toMatch(
+      /^\/(money\/|settings)/,
+    );
+  }
+
+  expect(consoleErrors()).toEqual([]);
+});
+
+test("all six figures are above zero at every stop on the sample", async ({
+  page,
+  request,
+}) => {
+  const consoleErrors = watchConsole(page);
+
+  for (const day of STOPS) {
+    const reply = await balanceSheet(request, day);
+    expect(reply.day).toBe(day);
+    const six = [...reply.left, ...reply.right];
+    expect(six.map((row) => row.account)).toEqual([
+      "cash",
+      "receivable",
+      "payable",
+      "tax_payable",
+      "owners_equity",
+      "profit",
+    ]);
+    for (const row of six) {
+      expect(row.balance_cents, `${row.account} on ${day}`).toBeGreaterThan(0);
+    }
+    // Every figure at every stop is the books' own, and the sides agree
+    // (criterion 2 read stop by stop, not only on the day the page opens).
+    await expectTheBooksHold(request, reply);
+  }
+
+  expect(consoleErrors()).toEqual([]);
+});
+
+test("no page in the Accounting section says what is coming", async ({
   page,
 }) => {
   const consoleErrors = watchConsole(page);
+  const pages = [
+    { path: "profit-and-loss", label: "Profit and loss" },
+    { path: "balance-sheet", label: "Balance sheet" },
+    { path: "journal", label: "Journal" },
+    { path: "aged-balances", label: "Aged balances" },
+  ];
+
   await page.goto("/accounting/profit-and-loss");
-
-  const balanceSheet = {
-    path: "balance-sheet",
-    label: "Balance sheet",
-    line: "what the business owns and what it owes on a chosen day",
-  };
-  await page.getByRole("link", { name: balanceSheet.label }).click();
-  await expect(page).toHaveURL(new RegExp(`/accounting/${balanceSheet.path}$`));
-  await expect(
-    page.getByRole("heading", { name: balanceSheet.label }),
-  ).toBeVisible();
-  await expect(
-    page.getByText(`Coming soon: ${balanceSheet.line}`),
-  ).toBeVisible();
-
-  // Aged balances is built now, so it says nothing of what is coming...
-  await page.getByRole("link", { name: "Aged balances" }).click();
-  await expect(page).toHaveURL(/\/accounting\/aged-balances$/);
-  await expect(page.getByText(/^Coming soon:/)).toHaveCount(0);
-  await expect(
-    page.getByRole("heading", { name: "Aged balances" }),
-  ).toBeVisible();
-
-  // ...and neither does the Journal.
-  await page.getByRole("link", { name: "Journal" }).click();
-  await expect(page).toHaveURL(/\/accounting\/journal$/);
-  await expect(page.getByText(/^Coming soon:/)).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Journal" })).toBeVisible();
+  for (const { path, label } of pages) {
+    await page.getByRole("link", { name: label }).click();
+    await expect(page).toHaveURL(new RegExp(`/accounting/${path}$`));
+    await expect(page.getByText(/^Coming soon:/)).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: label })).toBeVisible();
+  }
 
   expect(consoleErrors()).toEqual([]);
 });

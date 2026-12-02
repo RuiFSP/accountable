@@ -2926,3 +2926,123 @@ textarea:focus-visible {
   border-top: 1px solid var(--color-grid);
   border-bottom: 0;
 }
+
+/* The Balance sheet page: the slider over the last twelve month ends, the
+   two bars above the two columns, each figure named beside its color with
+   its amount in the money type, each column totalled at its foot and the one
+   line that says whether the two sides agree (accounting decisions 25 to
+   27). The figures carry their own colors from look-and-feel decision 33;
+   nothing here adds one. */
+
+.balance-slider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 320px;
+}
+
+.balance-slider label {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--color-ink-muted);
+  white-space: nowrap;
+}
+
+/* The day itself, in the type every figure on the page is set in. */
+.balance-slider-day {
+  color: var(--color-ink);
+  font-family: var(--font-mono);
+}
+
+.balance-slider input[type="range"] {
+  flex: 1;
+  min-width: 160px;
+  accent-color: var(--color-sea-green-ink);
+  cursor: pointer;
+}
+
+/* One chart over the two sides, on the one scale both bars share. */
+.balance-bars {
+  height: 150px;
+  margin-top: 10px;
+}
+
+.balance-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  margin-top: 20px;
+}
+
+.balance-column h3 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+
+.balance-figures {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.balance-figures li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border-hairline);
+  font-size: 14px;
+}
+
+/* A figure is a button, set in the money type and right-aligned over its
+   column: the whole amount opens the entries behind it. */
+.balance-figure {
+  margin-left: auto;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-ink);
+  font-size: 14px;
+  text-align: right;
+  cursor: pointer;
+}
+
+.balance-figure:hover {
+  text-decoration: underline;
+}
+
+.balance-figure:focus-visible {
+  outline: 2px solid var(--color-cerulean);
+  outline-offset: 1px;
+  border-radius: 4px;
+}
+
+.balance-total {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 0;
+  font-weight: 600;
+}
+
+.balance-total > span {
+  color: var(--color-ink-muted);
+  font-size: 13.5px;
+}
+
+.balance-total .balance-figure {
+  font-weight: 600;
+}
+
+/* The one line that says plainly whether the sides agree. */
+.balance-status {
+  margin-top: 16px;
+  font-size: 14px;
+}
+
+/* Below the laptop width the columns stack rather than squeeze. */
+@media (max-width: 860px) {
+  .balance-columns {
+    grid-template-columns: 1fr;
+  }
+}

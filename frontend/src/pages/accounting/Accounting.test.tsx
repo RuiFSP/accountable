@@ -28,16 +28,6 @@ async function signInForTests(): Promise<void> {
   vi.unstubAllGlobals();
 }
 
-// Profit and loss is the report itself, and Aged balances is built, so only
-// the one page still to come says plainly what it will show.
-const PAGES = [
-  {
-    path: "/accounting/balance-sheet",
-    title: "Balance sheet",
-    willShow: "what the business owns and what it owes on a chosen day",
-  },
-];
-
 const TAB_LABELS = [
   "Profit and loss",
   "Balance sheet",
@@ -76,16 +66,6 @@ describe("the accounting section", () => {
       expect(within(tabs).getByRole("link", { name: label })).toBeTruthy();
     }
   });
-
-  it.each(PAGES)(
-    "shows $title and plainly what it will show",
-    ({ path, title, willShow }) => {
-      renderAt(path);
-
-      expect(screen.getByRole("heading", { name: title })).toBeTruthy();
-      expect(screen.getByText(new RegExp(willShow))).toBeTruthy();
-    },
-  );
 
   it("shows profit and loss with no Coming soon line and makes its reads", async () => {
     // The three reads leave fetch pending, so the assertion is the calls
@@ -133,16 +113,21 @@ describe("the accounting section", () => {
     vi.unstubAllGlobals();
   });
 
-  it("makes no request of its own", () => {
-    const fetchSpy = vi.fn();
+  it("shows balance sheet with no Coming soon line and makes its one read", async () => {
+    // The read stays pending, so the assertion is the call itself: exactly
+    // one, for the day the page opened on — the entries behind a figure are
+    // read only once one is clicked.
+    const fetchSpy = vi.fn().mockReturnValue(new Promise(() => {}));
     vi.stubGlobal("fetch", fetchSpy);
 
-    for (const path of PAGES.map((page) => page.path)) {
-      renderAt(path);
-      cleanup();
-    }
+    renderAt("/accounting/balance-sheet");
 
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(screen.getByRole("heading", { name: "Balance sheet" })).toBeTruthy();
+    expect(screen.queryByText(/Coming soon/)).toBeNull();
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+    expect(fetchSpy.mock.calls[0][0]).toMatch(
+      /^\/api\/accounting\/balance-sheet\?day=\d{4}-\d{2}-\d{2}$/,
+    );
     vi.unstubAllGlobals();
   });
 });
