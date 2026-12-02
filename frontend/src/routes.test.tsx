@@ -119,10 +119,14 @@ describe("signed out", () => {
 });
 
 describe("app shell", () => {
-  it("lands on the dashboard with links to every section", () => {
+  it("lands on the dashboard with links to every section", async () => {
     renderAt("/");
 
-    expect(screen.getByRole("heading", { name: "Dashboard" })).toBeTruthy();
+    // The wait crosses the Suspense boundary around <Routes>: the section's
+    // chunk has to arrive before the dashboard's heading can.
+    expect(
+      await screen.findByRole("heading", { name: "Dashboard" }),
+    ).toBeTruthy();
     for (const label of [
       "Dashboard",
       "Organizations",
@@ -137,19 +141,23 @@ describe("app shell", () => {
     }
   });
 
-  it("opens the Money tabs from its section link", () => {
+  it("opens the Money tabs from its section link", async () => {
     renderAt("/money");
 
-    expect(screen.getByRole("heading", { name: "Quotes" })).toBeTruthy();
+    // The wait crosses the Suspense boundary around <Routes>: the money
+    // section's chunk carries the tabs and the page under them together.
+    expect(await screen.findByRole("heading", { name: "Quotes" })).toBeTruthy();
     for (const label of ["Quotes", "Invoices", "Bills"]) {
       expect(screen.getByRole("link", { name: label })).toBeTruthy();
     }
   });
 
-  it("opens Quotes for an unknown Money tab", () => {
+  it("opens Quotes for an unknown Money tab", async () => {
     renderAt("/money/nowhere");
 
-    expect(screen.getByRole("heading", { name: "Quotes" })).toBeTruthy();
+    // The wait crosses the Suspense boundary around <Routes>, redirect and
+    // section chunk together.
+    expect(await screen.findByRole("heading", { name: "Quotes" })).toBeTruthy();
   });
 
   it("opens an invoice's page under /money/invoices/:id", async () => {
@@ -180,18 +188,26 @@ describe("app shell", () => {
     ).toBeGreaterThan(0);
   });
 
-  it("shows a section when its link is clicked", () => {
+  it("shows a section when its link is clicked", async () => {
     renderAt("/");
 
     fireEvent.click(screen.getByRole("link", { name: "Organizations" }));
 
-    expect(screen.getByRole("heading", { name: "Organizations" })).toBeTruthy();
+    // The wait crosses the Suspense boundary around <Routes>: the click only
+    // asks for the organizations chunk, the shell never remounts.
+    expect(
+      await screen.findByRole("heading", { name: "Organizations" }),
+    ).toBeTruthy();
   });
 
-  it("sends unknown paths to the dashboard", () => {
+  it("sends unknown paths to the dashboard", async () => {
     renderAt("/nowhere");
 
-    expect(screen.getByRole("heading", { name: "Dashboard" })).toBeTruthy();
+    // The wait crosses the Suspense boundary around <Routes>: the redirect
+    // lands on the dashboard's chunk.
+    expect(
+      await screen.findByRole("heading", { name: "Dashboard" }),
+    ).toBeTruthy();
   });
 });
 
@@ -245,7 +261,7 @@ describe("user menu", () => {
     }
   });
 
-  it("opens the Settings page from the menu", () => {
+  it("opens the Settings page from the menu", async () => {
     renderAt("/");
 
     fireEvent.click(
@@ -253,7 +269,11 @@ describe("user menu", () => {
     );
     fireEvent.click(screen.getByRole("link", { name: "Settings" }));
 
-    expect(screen.getByRole("heading", { name: "Settings" })).toBeTruthy();
+    // The wait crosses the Suspense boundary around <Routes>: Settings loads
+    // behind the menu's link like any other page.
+    expect(
+      await screen.findByRole("heading", { name: "Settings" }),
+    ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
   });
 
