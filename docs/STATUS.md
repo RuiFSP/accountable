@@ -1058,6 +1058,16 @@ The review in `docs/changes/balance-sheet/review.md` reported one Important find
 
 **Check:** `npm run check:quick` exits 0 — 1286 unit tests (533 backend, 718 frontend, 35 script), backend coverage 98.40%, frontend 93.85% statements / 88.54% branches / 93.77% functions / 93.84% lines, gitleaks clean, Prettier/ESLint (the one pre-existing `DataTable.tsx` warning)/ruff/`ty` clean. (Both 98.43% and 98.40% were measured green here — 47 and 48 missed statements of 2,999 — so that figure moves by one line between runs.)
 
+## Balance sheet merged, and the accounting section is complete (2026-12-02)
+
+PR #12 merged (`c55ecbf`) after the local gate, closing issue #4 — the last open factory issue. All four reports the Accounting section promised are built: Profit and loss, Journal, Aged balances and Balance sheet.
+
+- **The run was the first complete `plan` → ready pass under the new workflow:** 5h08m21s, all eight stages `success`, no failed steps, every stage pushed as it finished — no cap, no hang, no restart.
+- **Gate:** `npm run check` on `76cf2b7` exits 0 — 533 backend / 718 frontend / 35 script / 119 end-to-end, backend coverage 98.40%.
+- **The review's one Important finding was a count in the docs:** `plan.md` risk 4 said the right column's total fans out over nine accounts where `figureAccounts` returns ten, while this file claimed the line had been fixed — `plan.md` now says ten in all three places (AGENTS, Numbers in docs). Three nits stand as reported: decision 27's "signed in its own account's direction" wording (the code signs by the *figure's* direction so the list totals it), a bill row opening the Bills tab rather than the bill behind it, and the shared dialog's "No entries in this period." on a figure titled by a single day.
+- **The ui-check ran inline, with no subagent,** and came back with no Broken, no Off-brand and no Spec mismatch across the session: zero console errors and zero warnings, measured rather than eyeballed.
+- **The README pass the plan deferred** (`docs/IMPROVE.md` step 5, outside `docs/`): its Accounting bullet now carries the Balance sheet and drops "one report page still to come", and "Where it stands" names it. `docs/spec.md` needed nothing — #4's Design stage had already replaced "the one report page to come" with the report itself.
+
 ## Not started
 
 - The rest of `docs/spec.md`'s Out of scope list: roles and permissions, a phone layout, AI features, integrations, currencies other than US dollars, reports beyond profit and loss, tags and custom fields, changing the pipeline stages, import/export, more than one tax rate, and the other items listed there.
