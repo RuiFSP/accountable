@@ -1105,6 +1105,16 @@ Render's deploy log printed `1 critical severity vulnerability` during its `npm 
 - Four judgement calls recorded under **Decisions**, each one line: the quotes/invoices/bills panels wired into `DEAL_PANELS` and `ORGANIZATION_PANELS` lazy-load with the detail page that shows them instead of sitting in the initial chunk; the one `Suspense` wraps `<Routes>` inside `<main>` so the top bar stays on screen while a chunk arrives, with the pages' own `<p className="muted">Loading…</p>` as the fallback; a section is one dynamic import — its list page, tabs or reports and the detail pages behind it — so the chunk table shows one chunk per section and shared vendor chunks stay the bundler's to factor, with no `manualChunks` written; and `Settings` lazy-loads like any other page behind the user menu's link rather than joining the shell.
 - No plan or code yet — `plan.md` is next. Docs only, so no checks were run for this change.
 
+## Code splitting, the spec written first (2026-12-02)
+
+Written on the `code-splitting` branch before the plan and the build, from `docs/changes/code-splitting/intent.md`, so the specs describe the product as it will be once the change merges. No new area file: the change is how the app loads, and that is Design's own ground.
+
+- **`docs/spec.md`**: the "What Accountable is" intro gains how it loads — each section's code loads when its route is opened, the sign-in screen comes up without waiting on any section's code, and a section whose code is still loading shows the muted "Loading…" line its pages already use.
+- **`docs/specs/design.md`**: a **Loading** bullet after the routing bullet — the shell (sign-in screen, top bar, search box, menu and route table) in the first load; a section's list page, its tabs and the detail pages behind them as one chunk, with the panels on the pages that show them; Recharts, dnd-kit and TanStack Table with the sections that use them, never the first load; the muted "Loading…" line in the main area while a section's code arrives, never a spinner, top bar on screen; signed out, no section's code has loaded.
+- **`docs/specs/look-and-feel.md` decision 34**: the wait's look — the muted "Loading…" line in the quiet ink-muted tone so it follows both modes, top bar and nav on screen, nothing else moving, and no spinner or skeleton; a section waiting for its code reads like a page waiting for its data.
+- **`sign-in.md` and the record areas keep their wording** — their rules are unchanged — and the specs name no sizes: the chunk table and the before/after numbers belong to this file, copied from the build run (AGENTS, Numbers in docs).
+- One judgement call recorded under **Decisions** in the intent: no new area file and no sizes in the specs, with the loading rules in Design and the waiting line's look in Look and feel. Docs only, so no checks were run for this change.
+
 ## Not started
 
 - The rest of `docs/spec.md`'s Out of scope list: roles and permissions, a phone layout, AI features, integrations, currencies other than US dollars, reports beyond profit and loss, tags and custom fields, changing the pipeline stages, import/export, more than one tax rate, and the other items listed there.

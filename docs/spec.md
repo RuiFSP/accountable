@@ -8,7 +8,7 @@ A small business keeps track of its customers and sales in spreadsheets, inboxes
 
 ## What Accountable is
 
-Accountable is a business management system: a sales CRM that will grow into a full Business OS, including ERP. Today it is a sales CRM, a price list, a quoting and invoicing tool, a record of the bills the business owes its suppliers and double-entry books kept behind every event that moves money, for a small team, on the web — a private Salesforce that does the everyday CRM essentials really well. It feels sharp, modern and professional, and is a pleasure to use.
+Accountable is a business management system: a sales CRM that will grow into a full Business OS, including ERP. Today it is a sales CRM, a price list, a quoting and invoicing tool, a record of the bills the business owes its suppliers and double-entry books kept behind every event that moves money, for a small team, on the web — a private Salesforce that does the everyday CRM essentials really well. It feels sharp, modern and professional, and is a pleasure to use — each section's code loads when its route is opened, so the sign-in screen comes up without waiting on any section's code, and a section whose code is still loading shows the muted "Loading…" line its pages already use.
 
 - A small team shares one Accountable on the web: everyone signs in with an email and password and works on the same organizations, contacts, deals, products, quotes, invoices and bills.
 - A quote turns the price list into an offer on a deal: pick products, set the quantities, watch the customer's document take shape beside the form, then send it as a PDF and record the answer. Accepting a quote wins the deal, and the accepted quote makes its invoice with one button.
