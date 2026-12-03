@@ -164,10 +164,16 @@ a {
   padding: 16px;
 }
 
+/* Eight sections, the search and the action still fit a 1024px laptop: the
+   bar tightens before the search box is squeezed out. The base values above
+   are the "little at every width" tightening look-and-feel decision 18 asks
+   for — a little tighter gaps and link padding so the Copilot button costs
+   the search box nothing it can't spare — and the block below is the harder
+   step below 1180px. */
 .topbar {
   display: flex;
   align-items: center;
-  gap: 22px;
+  gap: 16px;
   max-width: 1280px;
   width: 100%;
   margin: 0 auto;
@@ -200,7 +206,7 @@ a {
 }
 
 .topbar-nav a {
-  padding: 7px 12px;
+  padding: 7px 8px;
   border-radius: 999px;
   color: var(--color-ink);
   text-decoration: none;
@@ -220,7 +226,7 @@ a {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 /* Eight sections, the search and the action still fit a 1024px laptop: the
@@ -257,13 +263,6 @@ a {
   .topbar-actions .btn-primary {
     padding: 8px 12px;
     white-space: nowrap;
-  }
-
-  /* The box is at its narrowest here, and the results panel takes its width
-     from it: give the panel a width of its own so a result line does not
-     break word by word. It is an overlay, so nothing else moves. */
-  .search-results {
-    min-width: 240px;
   }
 }
 
@@ -2092,11 +2091,15 @@ textarea:focus-visible {
   width: 100%;
 }
 
+/* The results panel takes its width from the box, and the box is narrow —
+   give the panel a width of its own so a result line does not break word by
+   word, at every width. It is an overlay, so nothing else moves. */
 .search-results {
   position: absolute;
   top: calc(100% + 6px);
   left: 0;
   right: 0;
+  min-width: 240px;
   z-index: 20;
   padding: 8px;
   background: var(--color-panel);

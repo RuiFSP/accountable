@@ -1263,6 +1263,15 @@ The six phases of `docs/changes/copilot/plan.md`, in order — the model column 
 
 ui-check, the review and `docs/IMPROVE.md` come after this plan, not inside it.
 
+## Copilot: ui-check (2026-12-03)
+
+The browser walk the plan defers to, done here against the `brand` skill and the spec area files, signed in as a made-up teammate on the stage's running `npm run dev`, with every number measured from the live DOM. Full report with per-page status and screenshot paths: `docs/changes/copilot/ui-check.md` (pictures in the git-ignored `.playwright-mcp/`).
+
+- **Two findings, both this change's, both fixed and re-measured:** (1) **Broken** — the top-bar search results panel took its width from a box this change had shrunk to 72.52px at 1280, so results wrapped word by word ("Northwind e-commerce add-on" over five lines); the `min-width: 240px` that prevents it sat only inside the `≤1180px` block, and it now sits in the base rule — 240px at every width, confirmed in the saved file's pixels. (2) **Spec mismatch** — look-and-feel decision 18 says the bar tightens "a little at every width, and harder below 1180px" and never scrolls the page sideways; above 1180 it tightened nowhere while the new control cost 42px, so 1181px scrolled 10px sideways (26px of top-bar spill) and 1280px had a 72.52px search box. Fixed with the decision's own mechanism — base top-bar gap 22 → 16px, link padding 7×12 → 7×8px, actions gap 10 → 8px, the `≤1180px` step untouched: 1181 → 59.52px/zero scroll/zero spill, 1280 → 158.52px, 1440 → 190.52px, 1024 unchanged at 104.95px.
+- **Nothing off-brand, nothing else off-spec:** the panel follows the tokens in both modes (black panels and Sea Mist ink in dark, pixel-probed), the Settings field prefills `openrouter/free` with its hint, the keyless sentence lands on the `form-error` alert, the menu under the initials applies the theme at once with no dark-mode switch in the bar, and the sign-in screen is unchanged.
+- **`npm run check:quick` after the fixes: exit 0** — backend 563 passed at 98.02% coverage, frontend 759 across 75 files, scripts 39, all static checks clean. An independent Chrome walk of the fixed build reported zero console errors; the only console error in the whole session was the expected 400 from the keyless turn.
+- **Method note for the next check:** this session's image-*read* tool began serving wrong pictures after the first panel open (a dark file displayed as light, a panel path displaying another page) while the DOM stayed live and correct — so the report's claims rest on PNG dimensions read from the file bytes, PIL colour probes, live `getBoundingClientRect` measurements, and screenshots taken through a second, independent Chrome, not on the read tool's rendering.
+
 ## Not started
 
 - The rest of `docs/spec.md`'s Out of scope list: roles and permissions, a phone layout, AI features beyond the Copilot, integrations, currencies other than US dollars, reports beyond profit and loss, tags and custom fields, changing the pipeline stages, import/export, more than one tax rate, and the other items listed there.
