@@ -257,12 +257,15 @@ function push() {
 // 60 still mid-research: the biggest intent yet, on an hour when single model turns took minutes
 // each (one ECONNRESET, one 10-minute gap), 53 tool calls — reads, greps, shells — and not one
 // file write, the agent verifying every constraint of the intent before writing anything.
+// Build is 180 rather than 150 for the same reason: issue 16's Build reached its "Done — all six
+// phases" at 145 minutes, so 150 left no headroom for a build of that size — the stage that killed
+// it was its own background dev server keeping the exit wait open, which the guide now forbids.
 const STALL_MINUTES = 90;
 const CEILING_MINUTES = {
   plan: 90,
   design: 90,
   "build-plan": 150,
-  build: 150,
+  build: 180,
   test: 150,
   "pull-request": 30,
   review: 90,
@@ -285,6 +288,10 @@ async function opencode(stageName) {
     .replaceAll("{{BASE}}", base);
   const guide =
     "Run any subagents in the foreground and wait for each to finish before you end your turn. " +
+    "Stop every background process you started — a dev server, a watcher — before you end your turn: " +
+    "the stage waits for background tasks to finish, so one left alive keeps the stage open until the " +
+    "watchdog kills it and the work is lost uncommitted (issue 16's Build, 2026-12-03: finished and " +
+    "green, then killed five minutes later for an `npm run dev` it never stopped). " +
     "You are on one of GitHub's computers, which is much slower than a developer's. When your task asks you to run " +
     "the checks, run npm run check:quick, never npm run check, as the project's CI does (the lead runs the " +
     "end-to-end and speed tests on their own computer). Run no checks your task doesn't ask for.";
