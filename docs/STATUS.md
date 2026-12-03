@@ -1241,6 +1241,12 @@ Spec-first pass over the Copilot change: the product as it will read once the ch
 - `docs/specs/design.md`: `OPENROUTER_API_KEY` in the backend's `.env` list (server-side, never a `VITE_` value) and in the deployment bullet; `copilot_model` in the `company_settings` row with its migration noted in the settings bullet; the `/copilot` route at the foot of the API list; the Copilot button in the Top bar bullet and a Frontend bullet for the panel.
 - `docs/specs/look-and-feel.md` decision 18 now keeps room for the Copilot button beside the search box and New deal; `docs/specs/running.md` records the key as a `sync: false` Render variable that reaches the app and never the build.
 
+## Copilot: the plan (2026-12-03)
+
+- `docs/changes/copilot/plan.md` written beside the intent: the four sections — Files that change, Order of work (six phases, ending in Build), Risks (most damaging first) and Proof (the intent's eight criteria mapped to the unit, script and end-to-end tests that prove each) — over the spec and area files the previous pass updated. Spec before plan held: nothing in the plan contradicts `docs/specs/copilot.md`, and the intent's seven decisions are carried into the contracts.
+- What the plan pins that the spec left open: the stateless `POST /api/copilot` turn's exact shapes and its failure statuses (never a 401 to the panel); the `ACCOUNTABLE_COPILOT_STUB` protocol — checked before the key, so a test can't reach a real model even with one exported — wired through `playwright.config.ts`; the fixed tool list read-through and write-through with one confirmation per write and each write's React Query invalidation list declared beside its handler; the panel filling the page's day into any date the model may omit; an 8-round cap per question; and `StageMoveIn.position` becoming optional as the end-of-column move `stages.move` already gives quote-accept.
+- No numbers are written from memory: the test totals, timings and first-load size go in this file from the Phase 6 run when it happens. No code yet — the six phases are next; ui-check and the review come after the plan, not inside it.
+
 ## Not started
 
 - The rest of `docs/spec.md`'s Out of scope list: roles and permissions, a phone layout, AI features beyond the Copilot, integrations, currencies other than US dollars, reports beyond profit and loss, tags and custom fields, changing the pipeline stages, import/export, more than one tax rate, and the other items listed there.
