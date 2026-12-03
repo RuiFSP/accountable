@@ -25,7 +25,7 @@ Not part of this version: roles and permissions — everyone can do everything; 
 
 ## Shared code
 
-Each area keeps its own routes and pages. What every area needs lives above them, so no area imports another area's code: on the backend, `backend/app/records.py` holds the shared record helpers; on the frontend, shared UI sits in `frontend/src/components/` and shared logic in `frontend/src/lib/`, leaving `frontend/src/pages/` with only each area's own pages.
+Each area keeps its own routes and pages. What every area needs lives above them, so no area imports another area's code: on the backend, `backend/app/records.py` holds the shared record helpers; on the frontend, shared UI sits in `frontend/src/components/` and shared logic in `frontend/src/lib/`, leaving `frontend/src/pages/` with only each area's own pages. The shell keeps a fourth folder, `frontend/src/sections/`: one module per section with more than one page, which `routes.tsx` loads when that section's routes open so the section's pages, tabs and panels arrive as one chunk (the single-page sections load their page directly). The folder belongs to the shell rather than to any area, and that is what lets it cross areas where a page may not: `sections/deals.ts` re-exports the money area's `DealInvoices` for the deal page's Invoices panel, and `sections/organizations.ts` the money area's `OrganizationBills` and `OrganizationInvoices` for the organization's — the panels `routes.tsx` wires onto pages neither of those areas owns — while every area's own pages still import nothing of another area's.
 
 ## Areas
 

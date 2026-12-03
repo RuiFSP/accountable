@@ -8,6 +8,8 @@ The production build is one JavaScript chunk: `dist/assets/index-*.js` at **1,18
 
 Each section's code loads when its route is opened, and the shell a person always gets — sign-in, the top bar, the nav — carries only what it needs. The build reports a chunk table with the initial chunk well clear of the warning and one chunk per section, and nothing about using the app changes: same routes, same redirects, same query strings, same pages.
 
+**What the build showed (2026-12-02):** one chunk per section, and the initial chunk down from 1,180.32 kB to **523.43 kB (gzip 151.90 kB)** with every page, panel and section module and all three libraries out of it — but still over Vite's 500 kB line, so the warning this outcome set out to clear still prints. What remains is the shell's own graph, with no section code left to move; the target above was not met. The table and the numbers are in `docs/STATUS.md`.
+
 ## Decisions
 
 - **Split at the section, not at every leaf.** `routes.tsx` lazy-imports the section components and the detail pages behind them through `React.lazy` with one `Suspense` boundary whose fallback is a plain line in the app's own voice (the muted "Loading…" the pages already use), not a spinner the brand has not agreed to. Tabs inside a section (Money's Quotes/Invoices/Bills, Accounting's four reports) load with their section: they are one screen away and share its chrome.
