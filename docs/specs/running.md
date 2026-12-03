@@ -13,10 +13,10 @@ When Supabase is empty, the app seeds it with this sample data the way it seeds 
 ## Deployed
 
 - The app deploys to Render's free plan as one web service: FastAPI serves the built frontend and the API, migrations run when it starts, and it answers at its onrender.com address.
-- A `render.yaml` describes it. The Supabase settings are entered in Render, not written in the file; locally they live in `.env`.
+- A `render.yaml` describes it. The Supabase settings are entered in Render, not written in the file; locally they live in `.env`. The Copilot's `OPENROUTER_API_KEY` is entered the same way: on Render it is an environment variable marked `sync: false`, so the running app gets it and the build does not, and it is never a `VITE_` value, so the key stays server-side; locally it is added to `.env` by hand and passed to `npm start` with the rest.
 
 ## Design decisions
 
 Points this spec fixes:
 
-12. **One web service, settings in Render.** Render runs one web service that serves the built frontend and the API and runs the migrations on start, described by `render.yaml`; the Supabase settings are entered in Render and never written into the file.
+12. **One web service, settings in Render.** Render runs one web service that serves the built frontend and the API and runs the migrations on start, described by `render.yaml`; the Supabase settings and the Copilot's `OPENROUTER_API_KEY` are entered in Render and never written into the file, and the key is `sync: false` so it reaches the app but never the build.
