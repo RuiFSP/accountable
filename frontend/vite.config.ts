@@ -17,6 +17,9 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
+    // The async waits' shared ceiling, and why it isn't the default: the
+    // file says so.
+    setupFiles: ["src/test-setup.ts"],
     // `npm test` runs this suite alongside pytest and Playwright, so the
     // default of one fork per CPU overloads small machines: workers miss
     // Vitest's 60s start handshake and the run dies with unhandled errors.

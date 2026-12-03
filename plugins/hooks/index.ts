@@ -49,6 +49,16 @@ function truncate(value: string, limit: number): string {
   return value.length > limit ? `${value.slice(0, limit)}...` : value;
 }
 
+// The end of a failed run's output, where the failing step's error and the
+// final exit line are: npm's own summary and the last suite's traceback both
+// land at the bottom, while the top is green setup (install, lint passing).
+// Slicing the head instead showed the passing half and cut the failure out —
+// which is what happened to check:quick on 2026-12-03 09:01, leaving the
+// report to fix with nothing to fix by.
+function tailOf(value: string, limit: number): string {
+  return value.length > limit ? `...${value.slice(-limit)}` : value;
+}
+
 // --- .env protection -------------------------------------------------------
 
 function isEnvPath(target: string): boolean {
@@ -137,7 +147,7 @@ function failureMessage(command: string, result: RunResult): string {
   const status = result.timedOut
     ? "timed out"
     : `exited with code ${String(result.code)}`;
-  const tail = truncate(result.output, TAIL_LIMIT);
+  const tail = tailOf(result.output, TAIL_LIMIT);
   return [
     `The automated check failed: \`${command}\` ${status}.`,
     `Fix the problems it reports, then run \`${command}\` to verify.`,
@@ -187,6 +197,13 @@ async function checkTurn(
   log(
     input.directory,
     `check fail session=${input.sessionID} in ${elapsed} code=${String(result.code)} timedOut=${String(result.timedOut)}`,
+  );
+  // The injected message keeps only one slice of the output, so the failing
+  // step's text is written here too — after the head-slice cut it out of the
+  // 2026-12-03 09:01 report, there was nothing to fix by.
+  log(
+    input.directory,
+    `check fail output session=${input.sessionID} ${tailOf(result.output, 2000).replace(/\s+/g, " ")}`,
   );
   const alreadyRetried = (await ctx.storage.get(retriedKey)) === true;
   if (alreadyRetried) {
