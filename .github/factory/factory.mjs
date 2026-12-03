@@ -253,10 +253,13 @@ function push() {
 // ending when the subagent came back. 45 minutes killed a healthy stage on issue 6's first
 // watchdogged run; 90 leaves them room while still catching a stage that stops for good. The
 // ceilings are the stages' real durations with headroom (test runs 58-65 minutes, and hung for
-// 5h15m on issue 6).
+// 5h15m on issue 6). Plan is 90 rather than 60 because issue 16's first run was killed at exactly
+// 60 still mid-research: the biggest intent yet, on an hour when single model turns took minutes
+// each (one ECONNRESET, one 10-minute gap), 53 tool calls — reads, greps, shells — and not one
+// file write, the agent verifying every constraint of the intent before writing anything.
 const STALL_MINUTES = 90;
 const CEILING_MINUTES = {
-  plan: 60,
+  plan: 90,
   design: 90,
   "build-plan": 150,
   build: 150,
