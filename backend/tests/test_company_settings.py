@@ -11,6 +11,8 @@ from app.routes.company_settings import (
     ACCENT_INVALID,
     DESIGN_INVALID,
     EMAIL_INVALID,
+    MODEL_REQUIRED,
+    MODEL_TOO_LONG,
     NAME_REQUIRED,
     OPENING_AMOUNT_RANGE,
     OPENING_DATE_INVALID,
@@ -63,6 +65,7 @@ def payload(**overrides) -> dict:
         "accent_color": "#073B4C",
         "opening_balance_cents": None,
         "opening_balance_date": None,
+        "copilot_model": "openrouter/free",
     }
     values.update(overrides)
     return values
@@ -91,6 +94,7 @@ def test_get_returns_the_one_row_and_its_fields(settings_client):
         "logo_content_type",
         "opening_balance_cents",
         "opening_balance_date",
+        "copilot_model",
     }
     assert body["id"] == 1
     assert body["name"] == "Brightloop"
@@ -104,6 +108,7 @@ def test_get_returns_the_one_row_and_its_fields(settings_client):
     assert body["invoice_prefix"] == "INV-"
     assert body["invoice_design"] == "classic"
     assert body["accent_color"] == "#073B4C"
+    assert body["copilot_model"] == "openrouter/free"
     # Brightloop comes with its logo (company-settings decision 18).
     assert body["logo_content_type"] == "image/png"
     assert body["updated_by"] == "priya@brightloop.example"
@@ -195,6 +200,84 @@ def test_a_save_that_changes_nothing_leaves_who_and_when(
     body = response.json()
     assert body["updated_by"] == first["updated_by"]
     assert body["updated_at"] == first["updated_at"]
+
+
+def test_the_model_saves_trimmed_and_comes_back(settings_client):
+    response = settings_client.put(
+        "/api/settings", json=payload(copilot_model="  openrouter/community  ")
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["copilot_model"] == "openrouter/community"
+    assert settings_client.get("/api/settings").json()["copilot_model"] == (
+        "openrouter/community"
+    )
+
+
+def test_a_blank_model_is_refused_and_stores_nothing(settings_client):
+    before = settings_client.get("/api/settings").json()
+
+    response = settings_client.put("/api/settings", json=payload(copilot_model="   "))
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == MODEL_REQUIRED
+    _assert_nothing_moved(settings_client, before)
+
+
+def test_a_model_past_one_hundred_characters_is_refused_and_stores_nothing(
+    settings_client,
+):
+    before = settings_client.get("/api/settings").json()
+
+    refused = settings_client.put(
+        "/api/settings", json=payload(copilot_model="m" * 101)
+    )
+
+    assert refused.status_code == 400
+    assert refused.json()["detail"] == MODEL_TOO_LONG
+    # The refusal stored nothing: the row still held what it held before.
+    _assert_nothing_moved(settings_client, before)
+
+    accepted = settings_client.put(
+        "/api/settings", json=payload(copilot_model="m" * 100)
+    )
+
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["copilot_model"] == "m" * 100
+
+
+def _assert_nothing_moved(settings_client, before: dict) -> None:
+    stored = settings_client.get("/api/settings").json()
+    assert stored["copilot_model"] == before["copilot_model"]
+    assert (stored["updated_by"], stored["updated_at"]) == (
+        before["updated_by"],
+        before["updated_at"],
+    )
+
+
+def test_a_changed_model_moves_the_last_change_line_and_a_repeat_leaves_it(
+    settings_client,
+):
+    before = settings_client.get("/api/settings").json()
+
+    changed = settings_client.put(
+        "/api/settings", json=payload(copilot_model="openrouter/other")
+    ).json()
+
+    assert changed["copilot_model"] == "openrouter/other"
+    assert changed["updated_by"] == "alex@brightloop.example"
+    assert datetime.fromisoformat(changed["updated_at"]) > datetime.fromisoformat(
+        before["updated_at"]
+    )
+
+    again = settings_client.put(
+        "/api/settings", json=payload(copilot_model="openrouter/other")
+    ).json()
+
+    assert (again["updated_by"], again["updated_at"]) == (
+        changed["updated_by"],
+        changed["updated_at"],
+    )
 
 
 def test_a_body_naming_a_person_is_ignored(settings_client):

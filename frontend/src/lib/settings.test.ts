@@ -10,6 +10,8 @@ import {
   EMAIL_INVALID,
   formatTaxRate,
   initialSettingsForm,
+  MODEL_REQUIRED,
+  MODEL_TOO_LONG,
   NAME_REQUIRED,
   OPENING_AMOUNT_RANGE,
   OPENING_PAIR,
@@ -39,6 +41,7 @@ const brightloop: CompanySettings = {
   logo_content_type: null,
   opening_balance_cents: null,
   opening_balance_date: null,
+  copilot_model: "openrouter/free",
   updated_by: "priya@brightloop.example",
   updated_at: "2026-11-22T09:30:00+00:00",
 };
@@ -121,6 +124,7 @@ describe("initialSettingsForm", () => {
       accentColor: "#073B4C",
       openingBalance: "",
       openingBalanceDate: "",
+      copilotModel: "openrouter/free",
     });
   });
 
@@ -183,6 +187,7 @@ describe("settingsInput", () => {
       accent_color: "#073B4C",
       opening_balance_cents: null,
       opening_balance_date: null,
+      copilot_model: "openrouter/free",
     });
   });
 
@@ -228,6 +233,20 @@ describe("settingsInput", () => {
 
   it("refuses a blank name", () => {
     expect(errorOf(formWith({ name: "   " }))).toBe(NAME_REQUIRED);
+  });
+
+  it("trims the Copilot model and refuses a blank or over-long one", () => {
+    expect(
+      inputOf(formWith({ copilotModel: "  openrouter/team " })).copilot_model,
+    ).toBe("openrouter/team");
+    expect(errorOf(formWith({ copilotModel: "   " }))).toBe(MODEL_REQUIRED);
+    expect(errorOf(formWith({ copilotModel: "m".repeat(101) }))).toBe(
+      MODEL_TOO_LONG,
+    );
+    // Exactly 100 characters is still one the backend accepts.
+    expect(
+      inputOf(formWith({ copilotModel: "m".repeat(100) })).copilot_model,
+    ).toBe("m".repeat(100));
   });
 
   it("refuses an email that does not look like one", () => {

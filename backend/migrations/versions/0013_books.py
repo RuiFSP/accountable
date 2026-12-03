@@ -112,7 +112,15 @@ def _backfill(connection) -> None:
 
     settings = (
         connection.execute(
-            select(db.company_settings).where(db.company_settings.c.id == 1)
+            # The columns this backfill needs, named one by one: a migration
+            # runs at its own revision, before later ones add their columns,
+            # so it must not read the row as today's metadata defines it.
+            select(
+                db.company_settings.c.id,
+                db.company_settings.c.opening_balance_cents,
+                db.company_settings.c.opening_balance_date,
+                db.company_settings.c.updated_by,
+            ).where(db.company_settings.c.id == 1)
         )
         .mappings()
         .first()

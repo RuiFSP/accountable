@@ -154,6 +154,7 @@ def _settings_row() -> dict:
         "accent_color": documents.DEFAULT_ACCENT_COLOR,
         "opening_balance_cents": SAMPLE_OPENING_BALANCE_CENTS,
         "opening_balance_date": first_month - timedelta(days=1),
+        "copilot_model": db.DEFAULT_COPILOT_MODEL,
         "logo_data": LOGO_PATH.read_bytes(),
         "logo_content_type": images.content_type_of(LOGO_PATH.read_bytes()),
         "updated_by": _teammate_email("priya"),

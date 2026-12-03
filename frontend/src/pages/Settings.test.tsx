@@ -13,6 +13,7 @@ import { formatDateTime } from "../lib/dates";
 import {
   ACCENT_CONTRAST,
   EMAIL_INVALID,
+  MODEL_REQUIRED,
   NAME_REQUIRED,
   OPENING_PAIR,
   TAX_RATE_RANGE,
@@ -47,6 +48,7 @@ const brightloop: CompanySettings = {
   logo_content_type: null,
   opening_balance_cents: null,
   opening_balance_date: null,
+  copilot_model: "openrouter/free",
   updated_by: "priya@brightloop.example",
   updated_at: "2026-11-22T09:30:00+00:00",
 };
@@ -65,6 +67,7 @@ const input = {
   accent_color: "#073B4C",
   opening_balance_cents: null,
   opening_balance_date: null,
+  copilot_model: "openrouter/free",
 };
 
 function renderPage() {
@@ -143,6 +146,7 @@ describe("Settings page", () => {
     expect(field("Payment terms (days)").value).toBe("30");
     expect(field("Quote prefix").value).toBe("QT-");
     expect(field("Invoice prefix").value).toBe("INV-");
+    expect(field("Copilot model").value).toBe("openrouter/free");
 
     expect(meta().textContent).toContain("priya@brightloop.example");
     expect(meta().textContent).toContain(formatDateTime(brightloop.updated_at));
@@ -396,6 +400,41 @@ describe("Settings page", () => {
     expect(meta().textContent).toContain(formatDateTime(brightloop.updated_at));
     expect(field("Opening balance date").value).toBe("");
   });
+
+  it("saves a changed Copilot model and shows the reply's value", async () => {
+    vi.mocked(api.settings.save).mockResolvedValue({
+      ...brightloop,
+      copilot_model: "openrouter/team",
+      updated_by: "alex@brightloop.example",
+      updated_at: "2026-11-23T12:00:00+00:00",
+    });
+    renderPage();
+    await screen.findByLabelText("Company name");
+
+    change("Copilot model", "  openrouter/team  ");
+    fireEvent.click(saveButton());
+
+    await waitFor(() =>
+      expect(api.settings.save).toHaveBeenCalledWith({
+        ...input,
+        copilot_model: "openrouter/team",
+      }),
+    );
+    expect((await screen.findByRole("status")).textContent).toBe("Saved.");
+    expect(field("Copilot model").value).toBe("openrouter/team");
+    expect(meta().textContent).toContain("alex@brightloop.example");
+  });
+
+  it("refuses a blank model on the page before the API is asked", async () => {
+    renderPage();
+    await screen.findByLabelText("Company name");
+
+    change("Copilot model", "   ");
+    fireEvent.click(saveButton());
+
+    expect(screen.getByRole("alert").textContent).toBe(MODEL_REQUIRED);
+    expect(api.settings.save).not.toHaveBeenCalled();
+  });
 });
 
 describe("the Documents section", () => {
@@ -427,6 +466,30 @@ describe("the Documents section", () => {
       formatDateTime("2026-11-23T12:00:00+00:00"),
     );
     expect(field("Company name").value).toBe("Brightloop");
+  });
+
+  it("carries the stored model through the Documents save's replaced row", async () => {
+    vi.mocked(api.settings.get).mockResolvedValue({
+      ...brightloop,
+      copilot_model: "openrouter/team",
+    });
+    renderPage();
+    await screen.findByLabelText("Company name");
+
+    fireEvent.change(screen.getByLabelText("Design"), {
+      target: { value: "modern" },
+    });
+    fireEvent.click(documentsButton());
+
+    // PUT /api/settings replaces the row, so a save from this section has to
+    // carry the model too or the next Copilot turn falls back to the default.
+    await waitFor(() =>
+      expect(api.settings.save).toHaveBeenCalledWith({
+        ...input,
+        copilot_model: "openrouter/team",
+        invoice_design: "modern",
+      }),
+    );
   });
 
   it("moves the last-change line when the company details save", async () => {

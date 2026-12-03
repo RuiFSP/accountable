@@ -136,6 +136,43 @@ def test_move_position_is_clamped_to_the_column(client):
     assert positions == [0, 1]
 
 
+def test_a_move_with_no_position_lands_at_the_end_of_the_target_column(client):
+    # The shape a Copilot write takes: it names a stage and no slot, and the
+    # move rules put the deal at the end of that column (copilot.md).
+    setup = _setup(client)
+    _create_deal(client, setup, "First", stage="Proposal")
+    second = _create_deal(client, setup, "Second")
+    _create_deal(client, setup, "Third")
+
+    response = client.post(
+        f"/api/deals/{second['id']}/stage", json={"stage": "Proposal"}
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["deal"]["stage"] == "Proposal"
+    positions = {
+        deal["name"]: deal["position"] for deal in client.get("/api/deals").json()
+    }
+    # First keeps the top of Proposal, Second joins below it, and Third closes
+    # the gap Second left in New.
+    assert positions == {"First": 0, "Second": 1, "Third": 0}
+
+
+def test_a_move_with_a_position_lands_there(client):
+    setup = _setup(client)
+    _create_deal(client, setup, "First", stage="Proposal")
+    second = _create_deal(client, setup, "Second")
+
+    client.post(
+        f"/api/deals/{second['id']}/stage", json={"stage": "Proposal", "position": 0}
+    )
+
+    positions = {
+        deal["name"]: deal["position"] for deal in client.get("/api/deals").json()
+    }
+    assert positions == {"Second": 0, "First": 1}
+
+
 def test_move_returns_updated_totals(client):
     setup = _setup(client)
     open_deal = _create_deal(client, setup, "Open one", value_cents=100_000)

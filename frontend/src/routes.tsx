@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useState } from "react";
 import {
   NavLink,
   Navigate,
@@ -14,6 +14,7 @@ import RouteErrorBoundary from "./components/RouteErrorBoundary";
 import { SignedIn } from "./components/SignIn";
 import SearchBox from "./components/SearchBox";
 import UserMenu from "./components/UserMenu";
+import { useCopilot } from "./lib/copilot";
 
 export const SECTIONS = [
   { path: "/", label: "Dashboard" },
@@ -42,6 +43,11 @@ const Dashboard = lazy(() => import("./pages/Dashboard"));
 const Products = lazy(() => import("./pages/Products"));
 const Pipeline = lazy(() => import("./pages/Pipeline"));
 const Settings = lazy(() => import("./pages/Settings"));
+
+// The Copilot's panel is an overlay on the shell rather than a route, so it
+// loads behind its own button: the first load grows by the button alone and
+// the conversation arrives with the panel that holds it (copilot decision 8).
+const CopilotPanel = lazy(() => import("./components/CopilotPanel"));
 
 // Every other page is its own React.lazy over its section's one import(),
 // so whatever of a section a route asks for, the section loads once.
@@ -126,6 +132,10 @@ const ORGANIZATION_PANELS: RecordPanel<Organization>[] = [
 export function AppRoutes() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
+  const [copilotOpen, setCopilotOpen] = useState(false);
+  // The conversation lives here, above the panel: closing the panel keeps
+  // it, and a reload starts it empty (copilot decision 8).
+  const copilot = useCopilot();
 
   return (
     <SignedIn>
@@ -144,6 +154,23 @@ export function AppRoutes() {
           </nav>
           <SearchBox />
           <div className="topbar-actions">
+            <button
+              type="button"
+              className="icon-button copilot-button"
+              aria-label="Copilot"
+              onClick={() => setCopilotOpen(true)}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                width="18"
+                height="18"
+                aria-hidden="true"
+                focusable="false"
+                fill="currentColor"
+              >
+                <path d="M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4z" />
+              </svg>
+            </button>
             <UserMenu />
             <button
               type="button"
@@ -213,6 +240,14 @@ export function AppRoutes() {
             </Suspense>
           </RouteErrorBoundary>
         </main>
+        {copilotOpen ? (
+          <Suspense fallback={<p className="muted">Loading…</p>}>
+            <CopilotPanel
+              conversation={copilot}
+              onClose={() => setCopilotOpen(false)}
+            />
+          </Suspense>
+        ) : null}
       </div>
     </SignedIn>
   );

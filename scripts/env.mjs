@@ -3,7 +3,9 @@
 /**
  * What each command may see of .env: only `start` and `seed` read it, and
  * ACCOUNTABLE_DB always wins and means local, so it drops the three settings
- * wherever they came from. Everything else runs the local copy.
+ * wherever they came from. Everything else runs the local copy. The Copilot's
+ * key is not one of those three: it belongs to no database, so the copy that
+ * runs the app keeps it whatever ACCOUNTABLE_DB says.
  */
 
 import { existsSync, readFileSync } from "node:fs";
@@ -17,6 +19,14 @@ export const SETTINGS = [
   "SUPABASE_URL",
   "SUPABASE_PUBLISHABLE_KEY",
 ];
+
+/**
+ * The Copilot's key, passed through to `start` so the running app can ask
+ * the model (docs/specs/copilot.md). It is not a Supabase setting, so
+ * ACCOUNTABLE_DB keeps it; no other command carries it, because no other
+ * command asks a model.
+ */
+export const PASSTHROUGH = ["OPENROUTER_API_KEY"];
 
 const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
 
@@ -48,6 +58,11 @@ export function environmentFor(
   const environment = { ...(readsDotEnv ? readDotEnv(root) : {}), ...shell };
   if (!readsDotEnv || environment.ACCOUNTABLE_DB) {
     for (const name of SETTINGS) {
+      delete environment[name];
+    }
+  }
+  if (command !== "start") {
+    for (const name of PASSTHROUGH) {
       delete environment[name];
     }
   }

@@ -102,6 +102,10 @@ activities = Table(
     Column("updated_by", String),
 )
 
+# The OpenRouter model the Copilot asks when Settings has not named another
+# (company-settings decision 28); the migration gives earlier rows this one.
+DEFAULT_COPILOT_MODEL = "openrouter/free"
+
 company_settings = Table(
     "company_settings",
     metadata,
@@ -129,6 +133,14 @@ company_settings = Table(
     # date it applies to. Both stay empty for a row that predates the change.
     Column("opening_balance_cents", Integer),
     Column("opening_balance_date", Date),
+    # Added by 0014, which can only append it: the OpenRouter model the
+    # Copilot asks, with the default every earlier row gains.
+    Column(
+        "copilot_model",
+        String,
+        nullable=False,
+        server_default=DEFAULT_COPILOT_MODEL,
+    ),
 )
 
 products = Table(
@@ -364,13 +376,18 @@ def _unversioned_revision(engine: Engine) -> str | None:
     0005, one with the quotes tables gets 0006, one carrying the bills table
     gets 0007, and one with the invoice tables gets 0008 to 0012 by which
     of the later columns landed. One carrying the books gets 0013 whatever
-    else it carries. Stamping head would let a database skip a
+    else it carries, and one carrying the settings' model column gets 0014
+    whatever else it carries. Stamping head would let a database skip a
     migration it still needs.
     """
     inspector = inspect(engine)
     tables = inspector.get_table_names()
     if not tables or "alembic_version" in tables or "organizations" not in tables:
         return None
+    if "company_settings" in tables and "copilot_model" in _column_names(
+        inspector, "company_settings"
+    ):
+        return "0014"
     if "journal_entries" in tables:
         return "0013"
     if "invoices" in tables:

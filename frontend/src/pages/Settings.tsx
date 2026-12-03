@@ -264,6 +264,15 @@ function SettingsForm({ settings, saved, onSaved, onEdit }: SettingsFormProps) {
           />
         </Field>
       </div>
+      <Field
+        label="Copilot model"
+        hint="The OpenRouter model the Copilot asks, such as openrouter/free."
+      >
+        <input
+          value={form.copilotModel}
+          onChange={(event) => update("copilotModel", event.target.value)}
+        />
+      </Field>
       {error ? (
         <p className="form-error" role="alert">
           {error}

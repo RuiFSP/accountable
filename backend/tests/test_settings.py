@@ -47,6 +47,29 @@ def test_accountable_db_still_means_the_local_file():
     assert settings.database_path == Path("/tmp/elsewhere.db")
 
 
+def test_the_copilots_key_is_read_in_every_mode():
+    # Absent as None, so the route can say so in plain words.
+    assert load_settings({}).openrouter_api_key is None
+
+    local = load_settings({"OPENROUTER_API_KEY": "key-for-the-local-copy"})
+    assert local.openrouter_api_key == "key-for-the-local-copy"
+
+    # The key belongs to no database: ACCOUNTABLE_DB keeps it.
+    override = load_settings(
+        {"ACCOUNTABLE_DB": "/tmp/elsewhere.db", "OPENROUTER_API_KEY": "key-for-db"}
+    )
+    assert override.openrouter_api_key == "key-for-db"
+
+    shared = load_settings({**THREE, "OPENROUTER_API_KEY": "key-for-the-shared"})
+    assert shared.openrouter_api_key == "key-for-the-shared"
+
+
+def test_an_empty_key_is_no_key():
+    settings = load_settings({"OPENROUTER_API_KEY": ""})
+
+    assert settings.openrouter_api_key is None
+
+
 def test_accountable_db_wins_over_partial_settings():
     # The tests and the e2e run set ACCOUNTABLE_DB; a stray export of one
     # setting must not stop them or send them to Supabase.
