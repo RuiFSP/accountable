@@ -269,7 +269,10 @@ describe("the quotes area", () => {
     expect(screen.getByRole("banner")).toBeTruthy();
   });
 
-  it("shows the quotes panel on the deal and organization pages", async () => {
+  // Split from one walk over both pages: each page's first render waits out
+  // its section's lazy boundary (~300ms in jsdom, measured), so one test
+  // holding both walks went over the intent's second. Waits unchanged.
+  it("shows the quotes panel on the deal page", async () => {
     vi.mocked(api.deals.list).mockResolvedValue([
       {
         id: 1,
@@ -300,7 +303,33 @@ describe("the quotes area", () => {
       await screen.findByRole("heading", { name: "Store rollout" }),
     ).toBeTruthy();
     expect(await screen.findByRole("link", { name: "QT-0001" })).toBeTruthy();
-    cleanup();
+  });
+
+  it("shows the quotes panel on the organization page", async () => {
+    vi.mocked(api.deals.list).mockResolvedValue([
+      {
+        id: 1,
+        name: "Store rollout",
+        organization_id: 1,
+        contact_id: null,
+        stage: "Proposal",
+        value_cents: 100_000,
+        probability: 50,
+        close_date: "2027-03-01",
+        position: 0,
+      },
+    ]);
+    vi.mocked(api.organizations.list).mockResolvedValue([
+      {
+        id: 1,
+        name: "Northwind Traders",
+        website: null,
+        industry: null,
+        notes: null,
+        billing_address: null,
+      },
+    ]);
+    vi.mocked(api.quotes.list).mockResolvedValue({ quotes: [quoteRow] });
 
     renderAt("/organizations/1");
     expect(
@@ -399,11 +428,13 @@ describe("the bill page and the ledger", () => {
     });
   });
 
-  it("sends /accounting/ledger with no key to profit and loss", () => {
+  it("sends /accounting/ledger with no key to profit and loss", async () => {
     renderAt("/accounting/ledger");
 
+    // The wait crosses the Suspense boundary around <Routes>: the accounting
+    // section's chunk carries the redirect's target with it.
     expect(
-      screen.getByRole("heading", { name: "Profit and loss" }),
+      await screen.findByRole("heading", { name: "Profit and loss" }),
     ).toBeTruthy();
   });
 });

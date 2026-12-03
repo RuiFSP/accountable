@@ -55,10 +55,14 @@ beforeEach(async () => {
 });
 
 describe("the accounting section", () => {
-  it("holds the four report links in its tabs", () => {
+  it("holds the four report links in its tabs", async () => {
     renderAt("/accounting/profit-and-loss");
 
-    expect(screen.getByRole("heading", { name: "Accounting" })).toBeTruthy();
+    // The wait crosses the Suspense boundary around <Routes>: the section's
+    // chunk carries its shell and its report pages together.
+    expect(
+      await screen.findByRole("heading", { name: "Accounting" }),
+    ).toBeTruthy();
     const tabs = screen.getByRole("navigation", {
       name: "Accounting sections",
     });
@@ -75,8 +79,10 @@ describe("the accounting section", () => {
 
     renderAt("/accounting/profit-and-loss");
 
+    // The wait crosses the Suspense boundary around <Routes>, before the
+    // reads below are waited on.
     expect(
-      screen.getByRole("heading", { name: "Profit and loss" }),
+      await screen.findByRole("heading", { name: "Profit and loss" }),
     ).toBeTruthy();
     expect(screen.queryByText(/Coming soon/)).toBeNull();
     await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(3));
@@ -88,11 +94,13 @@ describe("the accounting section", () => {
     vi.unstubAllGlobals();
   });
 
-  it("opens profit and loss for an unknown accounting path", () => {
+  it("opens profit and loss for an unknown accounting path", async () => {
     renderAt("/accounting/nowhere");
 
+    // The wait crosses the Suspense boundary around <Routes>: the redirect
+    // lands on the section's chunk.
     expect(
-      screen.getByRole("heading", { name: "Profit and loss" }),
+      await screen.findByRole("heading", { name: "Profit and loss" }),
     ).toBeTruthy();
   });
 
@@ -104,7 +112,11 @@ describe("the accounting section", () => {
 
     renderAt("/accounting/aged-balances");
 
-    expect(screen.getByRole("heading", { name: "Aged balances" })).toBeTruthy();
+    // The wait crosses the Suspense boundary around <Routes>, before the
+    // read below is waited on.
+    expect(
+      await screen.findByRole("heading", { name: "Aged balances" }),
+    ).toBeTruthy();
     expect(screen.queryByText(/Coming soon/)).toBeNull();
     await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
     expect(fetchSpy.mock.calls[0][0]).toMatch(
@@ -122,7 +134,11 @@ describe("the accounting section", () => {
 
     renderAt("/accounting/balance-sheet");
 
-    expect(screen.getByRole("heading", { name: "Balance sheet" })).toBeTruthy();
+    // The wait crosses the Suspense boundary around <Routes>, before the
+    // read below is waited on.
+    expect(
+      await screen.findByRole("heading", { name: "Balance sheet" }),
+    ).toBeTruthy();
     expect(screen.queryByText(/Coming soon/)).toBeNull();
     await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
     expect(fetchSpy.mock.calls[0][0]).toMatch(
