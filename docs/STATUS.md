@@ -1099,6 +1099,18 @@ Render's deploy log printed `1 critical severity vulnerability` during its `npm 
 - Verified with the fix in place: `npm run audit` exits 0 on 0 vulnerabilities, and `npm run check:quick` stays green (534 backend, 726 frontend, 35 script).
 - The same log's other warning — one 1,180 kB JavaScript chunk — is left as a deliberate change: route-level splitting changes how every route loads and belongs to its own intent, not to a patch.
 
+## Week 2 Day 5 instructions adapted (2026-12-02)
+
+`course/instructions/week2day5.md` — the capstone's playbook — now describes what this fork actually does, in the spirit of the week2day3 adaptation:
+
+- **"Start from our main"** replaces "any of my branches": this fork's `main` carries the books, the eight sections and the factory, and Ed's branches are reference only through `upstream`.
+- **A new "How we run the stages" section**: the intent is yours, the stages are the factory's — issue body → `factory` label → the seven stages → the person's gate — with the two differences from the prompts as written: OpenCode has no `/clear` (a fresh session per stage is the factory's job), and Test runs `check:quick` with the ui-check **inline**, because the ui-check subagent stopped returning four times in a row and Test cannot tick without its report.
+- **The key section names the three integration points** that would otherwise leave the deployed Copilot keyless: `scripts/env.mjs`'s allow-list (it passes only `DATABASE_URL`, `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` to `start`), the `OPENROUTER_API_KEY` line in `.env.example`, and Render's `sync: false` / never a `VITE_` value.
+- **Design gains spec before plan**: "AI features" leaves `docs/spec.md`'s out-of-scope list, `docs/specs/copilot.md` is added with decisions numbered from 1, and `company-settings.md` and `design.md` take the model column and the migration.
+- **Test says the runner has no key**, so the factory's ui-check can verify only the missing-key criterion and the walk with a real key belongs to Deploy; **Deploy says** a factory run already carries the review and its fixes.
+- **The CRM import assignment is marked not-this-pass** — the capstone only, kept in the file as the course wrote it.
+
+The intent is issue #16's body; no code yet.
 ## Code splitting, the intent written (2026-12-02)
 
 - `docs/changes/code-splitting/intent.md` written and read with `docs/spec.md`, taking up the one-big-chunk warning the deploy-audit section above left for its own intent: each section's code loads when its route is opened, the shell — sign-in, top bar, nav — carries only what it needs, one `Suspense` whose fallback is the pages' own muted "Loading…" line, and same routes, redirects, query strings and pages; the chunk table and the before/after numbers are recorded here from the build run when the change is built.
