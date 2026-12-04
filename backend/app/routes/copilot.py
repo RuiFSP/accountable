@@ -6,6 +6,9 @@ routes as the signed-in user (copilot decision 1), so every turn is one
 stateless exchange.
 """
 
+from __future__ import annotations
+
+import json
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
@@ -72,7 +75,7 @@ def _answered(messages: list[MessageIn]) -> list[dict]:
     index = 0
     while index < len(messages):
         message = messages[index]
-        answered.append(message.model_dump(exclude_none=True))
+        answered.append(_wire(message))
         index += 1
         if message.role != "assistant" or not message.tool_calls:
             continue
@@ -94,6 +97,37 @@ def _answered(messages: list[MessageIn]) -> list[dict]:
                 }
             )
     return answered
+
+
+def _wire(message: MessageIn) -> dict:
+    """The message as the chat contract wants it on the wire, not as the
+    panel reads it.
+
+    The panel's tool call is flat — id, name, arguments as an object — and
+    that is what this route accepts from it, both being ours. OpenRouter's
+    providers reject that shape for the *next* hop: asked live with a tool
+    result in the history, it answers "missing field `type`" and
+    "missing field `function`" (400, 2026-12-04), so every real tool loop
+    died on its second turn while the stub — pinned replies, no validation —
+    passed every test. The wire format is type:"function" with
+    function.arguments as a JSON string; the first turn carries no calls in
+    it, which is why only the second turn ever reached this.
+    """
+    body = message.model_dump(exclude_none=True)
+    calls = body.get("tool_calls")
+    if calls:
+        body["tool_calls"] = [
+            {
+                "id": call["id"],
+                "type": "function",
+                "function": {
+                    "name": call["name"],
+                    "arguments": json.dumps(call.get("arguments") or {}),
+                },
+            }
+            for call in calls
+        ]
+    return body
 
 
 def _checked(messages: list[MessageIn]) -> None:

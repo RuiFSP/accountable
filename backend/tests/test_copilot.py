@@ -254,6 +254,69 @@ def test_a_tool_call_without_a_result_is_answered_before_the_model_sees_it(
     }
 
 
+def test_the_history_leaves_in_the_chat_contract_wire_format(keyed, monkeypatch):
+    """The panel's flat tool call is not the wire format the model's API
+    accepts: asked live with a result in the history, OpenRouter answers
+    "missing field `type`" (and "missing field `function`") — a 400 the
+    route maps to "could not be reached", so every real tool loop died on
+    its second turn while the stub passed every test. The outbound assistant
+    message is therefore type:"function" with arguments as a JSON string
+    that reads back to exactly what the model wrote."""
+    model = StandInModel()
+    monkeypatch.setattr(copilot, "urlopen", model)
+
+    response = keyed.post(
+        "/api/copilot",
+        json={
+            "messages": [
+                {"role": "user", "content": "Which deals are won?"},
+                {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": "call_1",
+                            "name": "list_deals",
+                            "arguments": {"stage": "Won"},
+                        }
+                    ],
+                },
+                {
+                    "role": "tool",
+                    "name": "list_deals",
+                    "tool_call_id": "call_1",
+                    "content": "#3 Ace renewal — Won, $9,000",
+                },
+            ]
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    sent = outbound(model)["messages"]
+    assert sent[2] == {
+        "role": "assistant",
+        "tool_calls": [
+            {
+                "id": "call_1",
+                "type": "function",
+                "function": {
+                    "name": "list_deals",
+                    "arguments": '{"stage": "Won"}',
+                },
+            }
+        ],
+    }
+    arguments = json.loads(sent[2]["tool_calls"][0]["function"]["arguments"])
+    assert arguments == {"stage": "Won"}
+    # The result that follows it is accepted as it stands (name included).
+    assert sent[3] == {
+        "role": "tool",
+        "name": "list_deals",
+        "tool_call_id": "call_1",
+        "content": "#3 Ace renewal — Won, $9,000",
+    }
+
+
 def test_an_unanswered_reply_gets_its_results_between_two_assistant_messages(
     keyed, monkeypatch
 ):
