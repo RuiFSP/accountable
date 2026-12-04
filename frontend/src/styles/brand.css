@@ -234,6 +234,14 @@ a {
 @media (max-width: 1180px) {
   .topbar {
     gap: 4px;
+    /* The one notch intent decision 3 asks for when the search box falls
+       under its 100px floor: this machine's fonts render the brand, the
+       eight links and the buttons wider than the CI runner's, so at 1024px
+       the box measures 99px here and 104.95px there (ui-check). The bar's
+       own side padding gives the pixels back — inside a border-box bar, so
+       the outer width and the page's no-sideways-scroll stay put — without
+       touching the nav, its link labels, or the actions. */
+    padding: 11px 14px;
   }
 
   .topbar-brand {
