@@ -1,6 +1,7 @@
 # The one web service Accountable runs as on Render (docs/specs/running.md).
-# The three Supabase settings are named here with sync: false: their values
-# are entered in Render's dashboard and never written into this file.
+# The three Supabase settings and the Copilot's key are named here with
+# sync: false: their values are entered in Render's dashboard and never
+# written into this file.
 
 services:
   - type: web
@@ -35,4 +36,8 @@ services:
       - key: SUPABASE_URL
         sync: false
       - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      # The Copilot's key reaches the running app and never the build: it is
+      # not a VITE_ value, so nothing maps it across (docs/specs/running.md).
+      - key: OPENROUTER_API_KEY
         sync: false

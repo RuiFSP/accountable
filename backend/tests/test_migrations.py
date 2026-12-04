@@ -379,6 +379,46 @@ def test_a_0010_database_upgrades_to_0011_keeping_its_rows_with_no_opening_balan
     assert row == ("Earlier Co", None, None)
 
 
+def test_a_0013_database_upgrades_to_0014_with_the_model_default():
+    engine = create_engine("sqlite:///:memory:")
+    with engine.connect() as connection:
+        command.upgrade(alembic_config(connection=connection), "0013")
+    with engine.begin() as connection:
+        insert_one_of_each(connection)
+        connection.execute(
+            text(
+                "INSERT INTO company_settings "
+                "(id, name, tax_rate_thousandths, payment_terms_days, "
+                "updated_by, updated_at) "
+                "VALUES (1, 'Earlier Co', 0, 0, 'someone@example.com', "
+                "'2026-01-01 09:00:00')"
+            )
+        )
+
+    db.prepare(engine)
+
+    column = next(
+        column
+        for column in inspect(engine).get_columns("company_settings")
+        if column["name"] == "copilot_model"
+    )
+    with engine.connect() as connection:
+        assert (
+            connection.execute(text("SELECT version_num FROM alembic_version")).scalar()
+            == head_revision()
+        )
+        assert (
+            connection.execute(text("SELECT COUNT(*) FROM organizations")).scalar() == 1
+        )
+        model = connection.execute(
+            text("SELECT copilot_model FROM company_settings WHERE id = 1")
+        ).scalar()
+    # Non-null, with the default the migration gives the row it lands on.
+    assert column["nullable"] is False
+    assert "openrouter/free" in str(column["default"])
+    assert model == "openrouter/free"
+
+
 def _money_records(connection) -> None:
     """A 0012 database holding every kind of record the backfill posts: an
     issued invoice, a void one and a draft, a payment against the issued one, a
@@ -633,14 +673,22 @@ def test_an_unversioned_schema_stamps_the_revision_its_tables_match():
     with at_0012.begin() as connection:
         connection.execute(text("DROP TABLE alembic_version"))
         insert_one_of_each(connection)
+    at_0013 = create_engine("sqlite:///:memory:")
+    with at_0013.connect() as connection:
+        command.upgrade(alembic_config(connection=connection), "0013")
+    with at_0013.begin() as connection:
+        connection.execute(text("DROP TABLE alembic_version"))
+        insert_one_of_each(connection)
     current = create_engine("sqlite:///:memory:")
     db.metadata.create_all(current)
 
-    # A schema carrying the books is at 0013 whatever else it carries, and one
-    # without them stamps 0012 rather than skipping the migration it needs.
+    # A schema carrying the settings' model column is at 0014 whatever else it
+    # carries, one carrying the books at 0013, and one without them stamps 0012
+    # rather than skipping the migration it needs.
     assert db._unversioned_revision(at_0011) == "0011"
     assert db._unversioned_revision(at_0012) == "0012"
-    assert db._unversioned_revision(current) == "0013"
+    assert db._unversioned_revision(at_0013) == "0013"
+    assert db._unversioned_revision(current) == "0014"
 
     # The stamp is where the upgrade starts, so the row above still gets there.
     db.prepare(at_0011)
@@ -773,5 +821,8 @@ def test_postgres_offline_sql_adds_the_tables_the_columns_and_row_level_security
     ]
     for column in ("entry_id", "account", "debit_cents", "credit_cents"):
         assert f"\n    {column} " in created_lines
+    # The Copilot's model column, added to the settings table with its default.
+    assert "ALTER TABLE company_settings ADD COLUMN copilot_model" in sql
+    assert "DEFAULT 'openrouter/free'" in sql
     # The backfill is data, so it is absent from the rendered SQL.
     assert "INSERT INTO journal_entries" not in sql

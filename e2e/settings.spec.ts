@@ -120,6 +120,36 @@ test("a save survives a reload and Priya sees the same values", async ({
   ).toBeVisible();
 });
 
+test("the Copilot model saves with the details, moves the line and survives a reload", async ({
+  page,
+}) => {
+  const consoleErrors = watchConsole(page);
+  await signIn(page);
+  await openSettings(page);
+
+  // The default every row carries (company-settings decision 28).
+  await expect(page.getByLabel("Copilot model")).toHaveValue("openrouter/free");
+
+  await page.getByLabel("Copilot model").fill("  openrouter/team  ");
+  await save(page);
+  await saved(page);
+
+  // The last-change line moved to this save, and the field shows what the
+  // server stored rather than what was typed.
+  await expect(
+    page.getByText(/^Last changed by alex@brightloop\.example on /),
+  ).toBeVisible();
+  await expect(page.getByLabel("Copilot model")).toHaveValue("openrouter/team");
+
+  await page.reload();
+  await expect(page.getByLabel("Copilot model")).toHaveValue("openrouter/team");
+  await expect(
+    page.getByText(/^Last changed by alex@brightloop\.example on /),
+  ).toBeVisible();
+
+  expect(consoleErrors()).toEqual([]);
+});
+
 test("a blank tax rate and blank terms save and show as 0", async ({
   page,
 }) => {

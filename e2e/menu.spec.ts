@@ -67,6 +67,8 @@ test("the top bar links to the eight sections and fits at 1024px", async ({
   await expect(page.getByRole("link", { name: "Money" })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Search" })).toBeVisible();
   await expect(page.getByRole("button", { name: "New deal" })).toBeVisible();
+  // The Copilot's control joins the bar without squeezing the eight links.
+  await expect(page.getByRole("button", { name: "Copilot" })).toBeVisible();
 
   const sideways = await page.evaluate(
     () => document.documentElement.scrollWidth - window.innerWidth,

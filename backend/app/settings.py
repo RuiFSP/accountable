@@ -1,9 +1,11 @@
-"""The three settings that decide which copy of Accountable this is.
+"""The three settings that decide which copy of Accountable this is, and the
+Copilot's key.
 
-None of them set → the local copy on this computer. All three → the shared
+None of the three set → the local copy on this computer. All three → the shared
 app on Supabase. Some but not all → stop at once and name the missing ones.
 `ACCOUNTABLE_DB` always means local, whatever else is set, and picks the
-SQLite file.
+SQLite file. `OPENROUTER_API_KEY` belongs to no database: whichever copy this
+is, the key travels with it, and with nothing set it is simply absent.
 """
 
 from __future__ import annotations
@@ -29,6 +31,9 @@ class Settings:
     database_url: str | None = None
     supabase_url: str | None = None
     publishable_key: str | None = None
+    # The Copilot's key: server-side in every mode, absent when nobody has
+    # added it (copilot.md).
+    openrouter_api_key: str | None = None
 
     @property
     def sqlalchemy_url(self) -> str:
@@ -49,9 +54,12 @@ def _with_psycopg(url: str) -> str:
 
 def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     environ = os.environ if env is None else env
+    key = environ.get("OPENROUTER_API_KEY") or None
     override = environ.get("ACCOUNTABLE_DB")
     if override:
-        return Settings(mode="local", database_path=Path(override))
+        return Settings(
+            mode="local", database_path=Path(override), openrouter_api_key=key
+        )
 
     present = {name: environ.get(name, "") for name in REQUIRED_SETTINGS}
     missing = [name for name in REQUIRED_SETTINGS if not present[name]]
@@ -61,7 +69,10 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
             database_url=present["DATABASE_URL"],
             supabase_url=present["SUPABASE_URL"],
             publishable_key=present["SUPABASE_PUBLISHABLE_KEY"],
+            openrouter_api_key=key,
         )
     if len(missing) == len(REQUIRED_SETTINGS):
-        return Settings(mode="local", database_path=DEFAULT_DB_PATH)
+        return Settings(
+            mode="local", database_path=DEFAULT_DB_PATH, openrouter_api_key=key
+        )
     raise SettingsError(f"Missing settings: {', '.join(missing)}")

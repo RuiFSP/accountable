@@ -59,6 +59,15 @@ export interface EntriesQuery {
   order?: "new" | "old";
 }
 
+/** One account's balance at the end of the day read, in its own direction. */
+export interface AccountBalance {
+  account: string;
+  on: string;
+  debit_cents: number;
+  credit_cents: number;
+  balance_cents: number;
+}
+
 /** One calendar month's own totals and the balance at its month's end. */
 export interface MonthRow {
   month: string;
@@ -156,6 +165,11 @@ function query(params: object): string {
 
 /** The accounting area's requests, in the seam client.ts leaves for each area. */
 export const accountingApi = {
+  /** One account's balance at the end of a day, defaulting to today. */
+  balance: (account: string, day?: string) =>
+    request<AccountBalance>(
+      `/api/accounting/balance${query({ account, on: day })}`,
+    ),
   entries: (params: EntriesQuery = {}) =>
     request<EntriesPage>(`/api/accounting/entries${query(params)}`),
   months: (account: string, from?: string, to?: string) =>

@@ -20,6 +20,10 @@ from sqlalchemy.engine import Engine
 
 _test_dir = tempfile.mkdtemp(prefix="accountable-tests-")
 os.environ.setdefault("ACCOUNTABLE_DB", str(Path(_test_dir) / "test.db"))
+# No test may carry a Copilot key, whatever the shell exported: a stub is the
+# only model any test talks to, and an accidental real call must fail loudly
+# rather than pass quietly (copilot.md).
+os.environ.pop("OPENROUTER_API_KEY", None)
 
 
 # The databases are disposable and this filesystem's fsync is slow enough to

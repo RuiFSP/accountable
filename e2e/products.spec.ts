@@ -85,6 +85,13 @@ test("the sample price list has ten active products and two archived", async ({
     .getByRole("button", { name: "New deal" })
     .boundingBox();
   expect(newDeal?.height ?? 0).toBeLessThan(50);
+  // The Copilot's control is in the bar too, in its own small box.
+  const copilot = await page
+    .getByRole("button", { name: "Copilot" })
+    .boundingBox();
+  expect(copilot?.width ?? 0).toBeGreaterThan(0);
+  expect(copilot?.width ?? 0).toBeLessThanOrEqual(48);
+  expect(copilot?.height ?? 0).toBeLessThanOrEqual(48);
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(1024);

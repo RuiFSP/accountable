@@ -53,6 +53,20 @@ test("every sampled API route refuses without a token", async ({ page }) => {
     expect(reply.status, path).toBe(401);
     expect(reply.detail, path).toBe("Sign in to use Accountable.");
   }
+
+  // The Copilot's route takes one shape only, so it is asked the way the
+  // panel asks it: refused before its body is even looked at.
+  const copilot = await page.evaluate(async () => {
+    const response = await fetch("/api/copilot", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages: [{ role: "user", content: "Hello" }] }),
+    });
+    const body = (await response.json()) as { detail?: string };
+    return { status: response.status, detail: body.detail };
+  });
+  expect(copilot.status).toBe(401);
+  expect(copilot.detail).toBe("Sign in to use Accountable.");
 });
 
 test("signed in, the API answers as it did before", async ({ request }) => {

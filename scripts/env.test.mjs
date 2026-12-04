@@ -89,6 +89,39 @@ describe("environmentFor", () => {
     }
   });
 
+  it("passes the Copilot's key to start with and without ACCOUNTABLE_DB", () => {
+    const root = repoWithDotEnv(
+      "OPENROUTER_API_KEY=openrouter-key-for-the-tests",
+    );
+
+    for (const shell of [{}, { ACCOUNTABLE_DB: "/tmp/accountable-local.db" }]) {
+      const environment = environmentFor("start", { shell, root });
+
+      // The key is not a Supabase setting, so ACCOUNTABLE_DB keeps it.
+      assert.equal(
+        environment.OPENROUTER_API_KEY,
+        "openrouter-key-for-the-tests",
+      );
+      if (shell.ACCOUNTABLE_DB) {
+        absent(environment);
+      }
+    }
+  });
+
+  it("keeps the key away from seed and every other command", () => {
+    // Only the running app asks a model: seed reads .env for the data and
+    // every other command reads nothing at all.
+    const root = repoWithDotEnv(
+      "OPENROUTER_API_KEY=openrouter-key-for-the-tests",
+    );
+
+    for (const command of ["seed", "dev", "test", "check"]) {
+      const environment = environmentFor(command, { shell: {}, root });
+
+      assert.equal(environment.OPENROUTER_API_KEY, undefined, command);
+    }
+  });
+
   it("reads .env with Node's own parser", () => {
     const root = repoWithDotEnv(
       '# a comment below\nSUPABASE_URL = "https://quoted.example"\n',

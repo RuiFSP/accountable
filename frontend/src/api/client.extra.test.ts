@@ -77,6 +77,7 @@ const settings: CompanySettingsInput = {
   accent_color: "#073B4C",
   opening_balance_cents: null,
   opening_balance_date: null,
+  copilot_model: "openrouter/free",
 };
 
 const product: ProductInput = {

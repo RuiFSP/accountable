@@ -113,6 +113,10 @@ describe("signed out", () => {
         screen.queryByRole("button", { name: "New deal" }),
         path,
       ).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Copilot" }),
+        path,
+      ).toBeNull();
       cleanup();
     }
   });
@@ -184,6 +188,25 @@ describe("app shell", () => {
     ).toBeGreaterThan(0);
     expect(
       search.compareDocumentPosition(actions) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeGreaterThan(0);
+  });
+
+  it("holds the Copilot button in the top bar, in the actions before the menu", () => {
+    renderAt("/");
+
+    const topbar = screen.getByRole("banner");
+    const copilot = within(topbar).getByRole("button", { name: "Copilot" });
+    const menu = within(topbar).getByRole("button", {
+      name: "alex@brightloop.example",
+    });
+    const newDeal = within(topbar).getByRole("button", { name: "New deal" });
+
+    expect(
+      copilot.compareDocumentPosition(menu) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeGreaterThan(0);
+    expect(
+      copilot.compareDocumentPosition(newDeal) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeGreaterThan(0);
   });

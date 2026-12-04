@@ -20,6 +20,10 @@ export default defineConfig({
     // The async waits' shared ceiling, and why it isn't the default: the
     // file says so.
     setupFiles: ["src/test-setup.ts"],
+    // Per-test ceiling, above the 30 s shared wait in test-setup.ts: waits
+    // expire on their own message first, and only a genuinely stuck test
+    // reaches the runner. Why 60000 is in the setup file's comment.
+    testTimeout: 60000,
     // `npm test` runs this suite alongside pytest and Playwright, so the
     // default of one fork per CPU overloads small machines: workers miss
     // Vitest's 60s start handshake and the run dies with unhandled errors.

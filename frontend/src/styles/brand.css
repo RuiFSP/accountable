@@ -164,10 +164,16 @@ a {
   padding: 16px;
 }
 
+/* Eight sections, the search and the action still fit a 1024px laptop: the
+   bar tightens before the search box is squeezed out. The base values above
+   are the "little at every width" tightening look-and-feel decision 18 asks
+   for — a little tighter gaps and link padding so the Copilot button costs
+   the search box nothing it can't spare — and the block below is the harder
+   step below 1180px. */
 .topbar {
   display: flex;
   align-items: center;
-  gap: 22px;
+  gap: 16px;
   max-width: 1280px;
   width: 100%;
   margin: 0 auto;
@@ -200,7 +206,7 @@ a {
 }
 
 .topbar-nav a {
-  padding: 7px 12px;
+  padding: 7px 8px;
   border-radius: 999px;
   color: var(--color-ink);
   text-decoration: none;
@@ -220,7 +226,7 @@ a {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 /* Eight sections, the search and the action still fit a 1024px laptop: the
@@ -228,6 +234,14 @@ a {
 @media (max-width: 1180px) {
   .topbar {
     gap: 4px;
+    /* The one notch intent decision 3 asks for when the search box falls
+       under its 100px floor: this machine's fonts render the brand, the
+       eight links and the buttons wider than the CI runner's, so at 1024px
+       the box measures 99px here and 104.95px there (ui-check). The bar's
+       own side padding gives the pixels back — inside a border-box bar, so
+       the outer width and the page's no-sideways-scroll stay put — without
+       touching the nav, its link labels, or the actions. */
+    padding: 11px 14px;
   }
 
   .topbar-brand {
@@ -244,19 +258,19 @@ a {
   }
 
   .topbar-actions {
-    gap: 4px;
+    gap: 2px;
+  }
+
+  /* The Copilot's control takes one size off the actions rather than the
+     search box losing a pixel of its 100px floor (look-and-feel decision 18). */
+  .topbar-actions .copilot-button {
+    width: 30px;
+    height: 30px;
   }
 
   .topbar-actions .btn-primary {
     padding: 8px 12px;
     white-space: nowrap;
-  }
-
-  /* The box is at its narrowest here, and the results panel takes its width
-     from it: give the panel a width of its own so a result line does not
-     break word by word. It is an overlay, so nothing else moves. */
-  .search-results {
-    min-width: 240px;
   }
 }
 
@@ -381,6 +395,23 @@ a {
   font-size: 24px;
   line-height: 1;
   cursor: pointer;
+}
+
+/* The Copilot's control: an icon-only sibling of the icon button in the top
+   bar's actions, one small slot at 1024px (copilot decision 9). */
+.copilot-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--color-ink);
+}
+
+.copilot-button:hover {
+  background: var(--color-page);
 }
 
 input,
@@ -660,6 +691,112 @@ textarea:focus-visible {
 
 .modal-wide {
   width: min(1080px, 100%);
+}
+
+/* The Copilot's overlay: the dialogs' backdrop and surface, sized as a
+   conversation rather than a form, above every other layer on the page. */
+
+.copilot-overlay {
+  position: fixed;
+  inset: 0;
+  background: var(--overlay-backdrop);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  z-index: 40;
+}
+
+.copilot-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(640px, 100%);
+  height: min(720px, 88vh);
+  background: var(--color-panel);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-modal);
+  padding: 20px;
+}
+
+.copilot-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.copilot-header h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.copilot-log {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 2px;
+}
+
+.copilot-user {
+  align-self: flex-end;
+  max-width: 85%;
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 16px;
+  background: var(--tint-sea-green);
+  white-space: pre-wrap;
+}
+
+/* Answers are plain text, wrapped the way they were written: nothing here
+   becomes markup (copilot decision 4). */
+.copilot-answer {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.copilot-step {
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  background: var(--color-page);
+}
+
+.copilot-step-name {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-ink-muted);
+}
+
+.copilot-step-result {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  white-space: pre-wrap;
+}
+
+.copilot-step-failed .copilot-step-result {
+  color: var(--color-raspberry);
+  font-weight: 600;
+}
+
+.copilot-confirm {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.copilot-composer {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.copilot-composer input {
+  flex: 1;
+  min-width: 0;
 }
 
 /* A document's form and its live preview side by side. */
@@ -1962,11 +2099,15 @@ textarea:focus-visible {
   width: 100%;
 }
 
+/* The results panel takes its width from the box, and the box is narrow —
+   give the panel a width of its own so a result line does not break word by
+   word, at every width. It is an overlay, so nothing else moves. */
 .search-results {
   position: absolute;
   top: calc(100% + 6px);
   left: 0;
   right: 0;
+  min-width: 240px;
   z-index: 20;
   padding: 8px;
   background: var(--color-panel);

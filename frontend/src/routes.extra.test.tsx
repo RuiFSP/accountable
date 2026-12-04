@@ -158,6 +158,7 @@ beforeEach(async () => {
     logo_content_type: null,
     opening_balance_cents: null,
     opening_balance_date: null,
+    copilot_model: "openrouter/free",
     updated_by: null,
     updated_at: "2026-11-22T09:30:00+00:00",
   });
@@ -211,6 +212,19 @@ describe("top bar action", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.deals.create).not.toHaveBeenCalled();
     expect(screen.getByRole("heading", { name: "Deals" })).toBeTruthy();
+  });
+
+  it("holds the Copilot button in the bar beside the New deal action", () => {
+    renderAt("/");
+
+    const topbar = screen.getByRole("banner");
+
+    expect(
+      within(topbar).getByRole("button", { name: "Copilot" }),
+    ).toBeTruthy();
+    expect(
+      within(topbar).getByRole("button", { name: "New deal" }),
+    ).toBeTruthy();
   });
 });
 

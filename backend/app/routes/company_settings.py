@@ -17,6 +17,9 @@ PREFIX_MAX_LENGTH = 10
 
 NAME_REQUIRED = "The company name is required."
 EMAIL_INVALID = "The email must look like an email."
+MODEL_REQUIRED = "The Copilot model is required."
+MODEL_MAX_LENGTH = 100
+MODEL_TOO_LONG = "The Copilot model can be at most 100 characters."
 TAX_RATE_RANGE = "The tax rate must be between 0 and 100."
 PAYMENT_TERMS_RANGE = "Payment terms must be a whole number of days from 0 to 365."
 PREFIX_INVALID = "A prefix can be at most 10 characters of letters, digits and hyphens."
@@ -51,6 +54,7 @@ class CompanySettingsIn(BaseModel):
     accent_color: str = documents.DEFAULT_ACCENT_COLOR
     opening_balance_cents: int | None = None
     opening_balance_date: str | None = None
+    copilot_model: str = db.DEFAULT_COPILOT_MODEL
 
 
 class LogoIn(BaseModel):
@@ -127,6 +131,11 @@ def _checked(payload: CompanySettingsIn) -> dict:
     invoice_prefix = _prefix(payload.invoice_prefix)
     accent = _accent(payload.accent_color)
     opening_cents, opening_day = _opening_pair(payload)
+    model = _text(payload.copilot_model)
+    if model is None:
+        raise HTTPException(status_code=400, detail=MODEL_REQUIRED)
+    if len(model) > MODEL_MAX_LENGTH:
+        raise HTTPException(status_code=400, detail=MODEL_TOO_LONG)
     return {
         "name": name,
         "address": _text(payload.address),
@@ -141,6 +150,7 @@ def _checked(payload: CompanySettingsIn) -> dict:
         "accent_color": accent,
         "opening_balance_cents": opening_cents,
         "opening_balance_date": opening_day,
+        "copilot_model": model,
     }
 
 

@@ -38,7 +38,9 @@ class DealIn(BaseModel):
 
 class StageMoveIn(BaseModel):
     stage: Stage
-    position: int = Field(ge=0)
+    # Omitted means the end of the target column — the place a quote's accept
+    # and the Copilot's move both take (stages.move takes None as the end).
+    position: int | None = Field(default=None, ge=0)
 
 
 def _base_stmt():

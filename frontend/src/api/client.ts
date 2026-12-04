@@ -87,6 +87,8 @@ export interface CompanySettings {
   /** The cash the cash flow chart's line starts from: a pair, both or neither. */
   opening_balance_cents: number | null;
   opening_balance_date: string | null;
+  /** The OpenRouter model the Copilot asks, defaulting to openrouter/free. */
+  copilot_model: string;
   updated_by: string | null;
   /** An ISO timestamp with an offset. */
   updated_at: string;
@@ -119,7 +121,8 @@ export interface DealInput {
   stage: Stage;
   value_cents: number;
   probability: number;
-  close_date: string;
+  /** Blank when the deal has no close date yet. */
+  close_date: string | null;
   position: number | null;
 }
 
@@ -147,6 +150,7 @@ export interface CompanySettingsInput {
   accent_color: string;
   opening_balance_cents: number | null;
   opening_balance_date: string | null;
+  copilot_model: string;
 }
 
 /** An uploaded logo: its bytes travel base64, its type decided from them. */
@@ -518,7 +522,9 @@ export interface DashboardPayload {
 
 export interface StageMoveInput {
   stage: Stage;
-  position: number;
+  /** Omitted for the end of the target column: the move a Copilot write
+   * makes when it names only a stage (copilot.md). */
+  position?: number;
 }
 
 export interface StageMoveResult {

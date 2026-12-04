@@ -128,6 +128,8 @@ def test_schema_fields_match_the_data_model(engine):
         "logo_content_type",
         "opening_balance_cents",
         "opening_balance_date",
+        # Added by 0014, which can only append it.
+        "copilot_model",
     ]
     assert [column["name"] for column in columns("products")] == [
         "id",
@@ -264,6 +266,7 @@ def test_fresh_database_starts_as_brightloop(engine):
     assert settings["payment_terms_days"] == 30
     assert settings["quote_prefix"] == "QT-"
     assert settings["invoice_prefix"] == "INV-"
+    assert settings["copilot_model"] == "openrouter/free"
     assert settings["updated_by"] == "priya@brightloop.example"
     # Two days before the seed ran, as the spec says, on the clock the seed
     # made it from: UTC, never the machine's local date.
@@ -1161,6 +1164,16 @@ def test_a_reset_restores_the_opening_cash_balance_pair(engine):
     assert row["opening_balance_date"] == (
         month_buckets.last_month_starts(date.today())[0] - timedelta(days=1)
     )
+
+
+def test_a_reset_restores_the_copilots_model(engine):
+    seed.ensure_seeded(engine)
+    with engine.begin() as conn:
+        conn.execute(db.company_settings.update().values(copilot_model="someone/else"))
+
+    seed.reset(engine)
+
+    assert _settings(engine)["copilot_model"] == "openrouter/free"
 
 
 def test_payments_are_spread_across_the_year_the_charts_show(engine):

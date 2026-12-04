@@ -43,7 +43,13 @@ export default defineConfig({
       url: `${apiAddress}/api/local/teammates`,
       reuseExistingServer: false,
       timeout: 60_000,
-      env: { ACCOUNTABLE_DB: testDatabase },
+      env: {
+        ACCOUNTABLE_DB: testDatabase,
+        // The Copilot's model is pinned for every run, set here rather than
+        // inherited, so no test can reach a real one whether or not a key is
+        // exported (docs/specs/copilot.md).
+        ACCOUNTABLE_COPILOT_STUB: path.resolve("e2e/copilot-stub.json"),
+      },
     },
     {
       command: `npm run dev --workspace frontend -- --host 127.0.0.1 --port ${webPort} --strictPort`,

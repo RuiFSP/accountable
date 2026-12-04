@@ -22,6 +22,7 @@ export interface SettingsForm {
   accentColor: string;
   openingBalance: string;
   openingBalanceDate: string;
+  copilotModel: string;
 }
 
 export type SettingsInputResult =
@@ -47,10 +48,15 @@ export const OPENING_PAIR =
   "The opening cash balance and its date must be filled in together.";
 export const OPENING_AMOUNT_RANGE =
   "Keep the opening cash balance between -$21,474,836.47 and $21,474,836.47.";
+// The model name's two rules, the backend's own wording again.
+export const MODEL_REQUIRED = "The Copilot model is required.";
+export const MODEL_TOO_LONG =
+  "The Copilot model can be at most 100 characters.";
 
 const MAX_TAX_RATE_THOUSANDTHS = 100_000;
 const MAX_PAYMENT_TERMS_DAYS = 365;
 const MAX_PREFIX_LENGTH = 10;
+const MAX_MODEL_LENGTH = 100;
 const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const PREFIX_PATTERN = /^[A-Za-z0-9-]+$/;
 const TAX_RATE_PATTERN = /^(\d+)(?:\.(\d{1,3}))?$/;
@@ -128,6 +134,7 @@ export function initialSettingsForm(settings: CompanySettings): SettingsForm {
         ? ""
         : formatUsd(settings.opening_balance_cents),
     openingBalanceDate: settings.opening_balance_date ?? "",
+    copilotModel: settings.copilot_model,
   };
 }
 
@@ -196,6 +203,13 @@ export function settingsInput(form: SettingsForm): SettingsInputResult {
   if (name === "") {
     return { error: NAME_REQUIRED };
   }
+  const model = form.copilotModel.trim();
+  if (model === "") {
+    return { error: MODEL_REQUIRED };
+  }
+  if (model.length > MAX_MODEL_LENGTH) {
+    return { error: MODEL_TOO_LONG };
+  }
   const email = optionalText(form.email);
   if (email !== null && !EMAIL_PATTERN.test(email)) {
     return { error: EMAIL_INVALID };
@@ -241,6 +255,7 @@ export function settingsInput(form: SettingsForm): SettingsInputResult {
       accent_color: form.accentColor,
       opening_balance_cents: opening.cents,
       opening_balance_date: opening.date,
+      copilot_model: model,
     },
   };
 }
