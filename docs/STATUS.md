@@ -1338,6 +1338,10 @@ The Deploy step the intent reserves for this machine: a fresh local sample (`ACC
 - **Left with the person, not the repo:** `OPENROUTER_API_KEY` in Render's Environment for the service (`sync: false`, server-side) — the one step `week2day5.md` reserves for the dashboard, since Render asks for secrets only when a service is first set up.
 - README gains the key where a reader would look for it: the quick start's Copilot note (with the `set -a; source .env; set +a; npm run dev` that `dev` needs, because only `start` and `seed` read `.env`), the `npm start` row, and Deploying's new step 3.
 
+## Shared Week 2 Day 5 (2026-12-04)
+
+- The capstone's documents in one PR against Ed's `main` (branch `share-week2-day5`), adding only `community_contributions/ruifspinto/week2/day5/`: the Copilot's `intent.md`, its area `spec.md`, the `plan.md` with its proof list and the second agent's `review.md` (three Important findings, four nits), plus a README on how it was built through the day 4 factory and the bug only the real-key walk could find. The build, the ui-check report and the walk's record stay linked through the fork. **5 files, 381 lines added and none deleted**, Markdown only, per Ed's updated guide (`75e4482`, "only Markdown in `community_contributions`"): https://github.com/ed-donner/accountable/pull/39
+
 ## Not started
 
 - The four nits of `docs/changes/copilot/review.md`, accepted as non-blocking at the verdict: the `save_*` confirmations show only the name, not the stage/value/status change inside; the prompt's date is the server's clock while the panel fills writes from the browser's; a mistyped model name reads as a network fault; and a model-supplied non-ISO day or an omitted `side` isn't refused up front the way ids and amounts are.
