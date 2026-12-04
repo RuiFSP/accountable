@@ -1330,6 +1330,14 @@ The Deploy step the intent reserves for this machine: a fresh local sample (`ACC
 - **Criterion 6 not re-walked:** with a key present the no-key sentence cannot appear — the keyless walks (Build's hand walk and the ui-check) own it, and the 429/free-limit sentences are unit-mapped.
 - Nit from the walk: the final answer arrived with markdown emphasis (`**…**`, `-` bullets) although the system prompt's rule 4 asks for plain text; the panel rendered it as text — no links, nothing loaded — so it is prompt-side polish, listed with the other nits below.
 
+## Copilot: merged, CI green, the day closed (2026-12-04)
+
+- **PR #18 merged** into `main` at 2026-12-04T18:19:23Z (merge `933091c`) and **issue #16 closed**; the walk's wire fix followed it as `9cb5808`.
+- **CI on the fix passed:** run `47406818900` on `9cb5808`, `status: completed`, `conclusion: success` — gitleaks first, then lint, both type checks, the suites and all 129 e2e on GitHub's runner.
+- **The suites on this machine,** each from its own quiet run: backend **566 passed**, frontend **762 passed in 75 files**, scripts **39**. Two gate failures seen under a loaded machine (a vitest worker that could not start, a 30,382 ms wait past the ceiling) were load collisions, not regressions — both autopsy notes sit beside the ceiling in `frontend/src/test-setup.ts`.
+- **Left with the person, not the repo:** `OPENROUTER_API_KEY` in Render's Environment for the service (`sync: false`, server-side) — the one step `week2day5.md` reserves for the dashboard, since Render asks for secrets only when a service is first set up.
+- README gains the key where a reader would look for it: the quick start's Copilot note (with the `set -a; source .env; set +a; npm run dev` that `dev` needs, because only `start` and `seed` read `.env`), the `npm start` row, and Deploying's new step 3.
+
 ## Not started
 
 - The four nits of `docs/changes/copilot/review.md`, accepted as non-blocking at the verdict: the `save_*` confirmations show only the name, not the stage/value/status change inside; the prompt's date is the server's clock while the panel fills writes from the browser's; a mistyped model name reads as a network fault; and a model-supplied non-ISO day or an omitted `side` isn't refused up front the way ids and amounts are.

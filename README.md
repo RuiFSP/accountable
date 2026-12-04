@@ -60,6 +60,12 @@ npm run dev
 
 That starts the backend (http://127.0.0.1:8000) and the frontend (http://localhost:5173) together against a local SQLite database filled with sample data. Pick a made-up teammate on the sign-in screen and use it — no Supabase project and no `.env` needed.
 
+The Copilot is the one thing that wants a setting of its own: `OPENROUTER_API_KEY`, from [OpenRouter](https://openrouter.ai) (free models included). Without it the panel still opens and says so in plain words. With it, put it in `.env` and export it into the shell that runs `npm run dev` — only `npm start` and `npm run seed` read `.env` on their own:
+
+```bash
+set -a; source .env; set +a; npm run dev
+```
+
 | Command            | What it does                                                                                  |
 | ------------------ | ----------------------------------------------------------------------------------------------- |
 | `npm run dev`      | The local copy: backend + frontend, sample data, made-up teammates                                |
@@ -67,7 +73,7 @@ That starts the backend (http://127.0.0.1:8000) and the frontend (http://localho
 | `npm run seed`     | Rebuild the sample data, naming the database it will wipe before asking                          |
 | `npm run check`    | Every gate: formatting, lint, type checks, secrets and tests with coverage                        |
 | `npm run check:quick` | The same without the end-to-end tests                                                        |
-| `npm start`        | The shared copy, the way Render runs it: needs `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` in `.env` |
+| `npm start`        | The shared copy, the way Render runs it: needs `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` in `.env`, and takes `OPENROUTER_API_KEY` there for the Copilot |
 
 The end-to-end run starts its own servers and temporary database, so a running `npm run dev` is not in its way. Test runs in separate worktrees take turns: two go at once, and the rest wait and say so.
 
@@ -77,7 +83,8 @@ The app is set up for Render's free plan as one web service (`render.yaml`): the
 
 1. Create a Supabase project and add your team's users under Authentication → Users, then turn sign-ups off — there is no sign-up page.
 2. Put `DATABASE_URL`, `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` in Render's environment for the service (they are named `sync: false` in `render.yaml`, so their values never live in the file).
-3. Deploy; `npm run seed` against the same settings fills an empty Supabase database with sample data.
+3. Add `OPENROUTER_API_KEY` there too, as an environment variable of the service (Render asks for secrets only when a service is first set up, so this one is added by hand). It stays server-side: never a `VITE_` value, and marked `sync: false` so the build never sees it. Without it the deployed Copilot answers with its missing-key sentence.
+4. Deploy; `npm run seed` against the same settings fills an empty Supabase database with sample data.
 
 See [docs/specs/running.md](docs/specs/running.md) for both ways to run it.
 
