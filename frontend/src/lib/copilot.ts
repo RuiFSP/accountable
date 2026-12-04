@@ -8,7 +8,7 @@
  * (copilot decision 8).
  */
 
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 
 import {
@@ -45,12 +45,14 @@ export type ToolArgs = Record<string, unknown>;
 
 /** One tool the panel holds a handler for (copilot decision 3). */
 export interface ToolSpec {
-  /** A write's line in the confirmation. It checks the arguments as it
-   * writes them, so a bad call refuses before anything is asked. */
+  /** A write's line in the confirmation. It builds the same payload `run`
+   * sends, checking everything the API requires, so a bad call refuses
+   * before anything is asked. */
   describe?: (args: ToolArgs) => string;
   /** The query keys a confirmed write invalidates (AGENTS: every write
-   * settles on the server's copy). */
-  invalidates?: string[][];
+   * settles on the server's copy): a fixed list, or one that needs the
+   * call's own arguments — the record's own page key. */
+  invalidates?: QueryKey[] | ((args: ToolArgs) => QueryKey[]);
   run: (args: ToolArgs) => Promise<string>;
 }
 
@@ -63,9 +65,20 @@ export const ROUND_CAP =
 /** What a declined write records as its result, so the loop continues. */
 export const DECLINED = "The user declined.";
 
+/** What a call that never ran gets as its result, so every tool call in the
+ * conversation has one and the model's API accepts the next turn. */
+export const NOT_RUN = "Not run: the turn stopped here.";
+
 /** The answer to a tool name the panel does not hold. */
 export function unknownTool(name: string): string {
   return `I have no tool called "${name}", so I can't do that.`;
+}
+
+/** The keys one write declares: a fixed list, or one worked out from the
+ * call's own arguments (the record's page key). */
+function keysOf(spec: ToolSpec, args: ToolArgs): QueryKey[] {
+  const declared = spec.invalidates;
+  return typeof declared === "function" ? declared(args) : (declared ?? []);
 }
 
 const STAGES: Stage[] = [
@@ -145,7 +158,9 @@ function requiredChoice<T extends string>(
 function requiredId(args: ToolArgs, key: string): number {
   const value = args[key];
   if (typeof value !== "number" || !Number.isInteger(value) || value < 1) {
-    throw new Error(`A ${key.slice(0, -3)} needs its ${key}.`);
+    const noun = key.slice(0, -3);
+    const article = "aeiou".includes(noun.charAt(0)) ? "An" : "A";
+    throw new Error(`${article} ${noun} needs its ${key}.`);
   }
   return value;
 }
@@ -213,8 +228,15 @@ function clip(text: string): string {
   return text.length > 80 ? `${text.slice(0, 79)}…` : text;
 }
 
+/** An id a call may leave out: absent or null means "none", anything else
+ * must be an id — the rule the API reads ids by, so the panel refuses
+ * exactly what the call it mirrors refuses, and nothing more. */
 function optionalId(args: ToolArgs, key: string): number | null {
-  return typeof args[key] === "number" ? requiredId(args, key) : null;
+  const value = args[key];
+  if (value === undefined || value === null) {
+    return null;
+  }
+  return requiredId(args, key);
 }
 
 /** The deal or contact an activity belongs to, in the plain words its
@@ -229,14 +251,16 @@ function activityTarget(args: ToolArgs): string {
 }
 
 function contactPayload(args: ToolArgs) {
-  const status = requiredChoice(args, "status", CONTACT_STATUSES);
   return {
     name: requiredText(args, "name"),
     email: argText(args, "email"),
     phone: argText(args, "phone"),
     job_title: argText(args, "job_title"),
     organization_id: optionalId(args, "organization_id"),
-    status,
+    // The API defaults a contact to a lead when the call leaves status out
+    // (routes/contacts.py), so this call mirrors it instead of refusing a
+    // call the API accepts (copilot.md, the same call the pages make).
+    status: choice(args, "status", CONTACT_STATUSES) ?? "lead",
   };
 }
 
@@ -245,7 +269,9 @@ function dealPayload(args: ToolArgs): DealInput {
     name: requiredText(args, "name"),
     organization_id: requiredId(args, "organization_id"),
     contact_id: optionalId(args, "contact_id"),
-    stage: requiredChoice(args, "stage", STAGES),
+    // DealIn defaults the stage to New, so a call without one means New
+    // here too — the panel never demands a field the API does not.
+    stage: choice(args, "stage", STAGES) ?? "New",
     value_cents: wholeCents(
       args,
       "value_cents",
@@ -585,7 +611,14 @@ export const TOOLS: Record<string, ToolSpec> = {
   mark_bill_paid: {
     describe: (args) =>
       `Mark bill #${requiredId(args, "bill_id")} paid on ${day(args, "day")}.`,
-    invalidates: [["bills"], ["dashboard"], ["entries"]],
+    invalidates: (args) => [
+      ["bills"],
+      ["dashboard"],
+      ["entries"],
+      // The bill's own page is keyed ["bill", billId], which "bills" does
+      // not match: with the page open behind the panel it must settle too.
+      ["bill", requiredId(args, "bill_id")],
+    ],
     async run(args) {
       const billId = requiredId(args, "bill_id");
       const paid = await api.bills.markPaid(billId, day(args, "day"));
@@ -595,7 +628,12 @@ export const TOOLS: Record<string, ToolSpec> = {
   mark_bill_unpaid: {
     describe: (args) =>
       `Mark bill #${requiredId(args, "bill_id")} unpaid again.`,
-    invalidates: [["bills"], ["dashboard"], ["entries"]],
+    invalidates: (args) => [
+      ["bills"],
+      ["dashboard"],
+      ["entries"],
+      ["bill", requiredId(args, "bill_id")],
+    ],
     async run(args) {
       const unpaid = await api.bills.markUnpaid(requiredId(args, "bill_id"));
       return `${unpaid.bill_number} is unpaid again.`;
@@ -604,7 +642,16 @@ export const TOOLS: Record<string, ToolSpec> = {
   record_payment: {
     describe: (args) =>
       `Record ${formatUsd(paymentAmount(args))} on invoice #${requiredId(args, "invoice_id")}, paid on ${day(args, "paid_on")} by ${requiredChoice(args, "method", PAYMENT_METHODS)}.`,
-    invalidates: [["invoices"], ["entries"], ["dashboard"]],
+    // The same keys the invoice page's own payment path refreshes
+    // (money/Invoice.tsx): the open invoice's document and paid bar are
+    // keyed ["invoice", invoiceId], which "invoices" does not match.
+    invalidates: (args) => [
+      ["invoice", requiredId(args, "invoice_id")],
+      ["invoices"],
+      ["deals"],
+      ["dashboard"],
+      ["entries"],
+    ],
     async run(args) {
       const invoiceId = requiredId(args, "invoice_id");
       const recorded = await invoicesApi.recordPayment(invoiceId, {
@@ -623,7 +670,13 @@ export const TOOLS: Record<string, ToolSpec> = {
   delete_payment: {
     describe: (args) =>
       `Delete payment #${requiredId(args, "payment_id")} from invoice #${requiredId(args, "invoice_id")}.`,
-    invalidates: [["invoices"], ["entries"], ["dashboard"]],
+    invalidates: (args) => [
+      ["invoice", requiredId(args, "invoice_id")],
+      ["invoices"],
+      ["deals"],
+      ["dashboard"],
+      ["entries"],
+    ],
     async run(args) {
       const invoiceId = requiredId(args, "invoice_id");
       const paymentId = requiredId(args, "payment_id");
@@ -635,7 +688,14 @@ export const TOOLS: Record<string, ToolSpec> = {
   },
   send_quote: {
     describe: (args) => `Send quote #${requiredId(args, "quote_id")}.`,
-    invalidates: [["quotes"], ["deals"], ["dashboard"]],
+    // The open quote page is keyed ["quote", quoteId], which "quotes" does
+    // not match: a user watching QT-0002 must see it sent, not offered.
+    invalidates: (args) => [
+      ["quotes"],
+      ["deals"],
+      ["dashboard"],
+      ["quote", requiredId(args, "quote_id")],
+    ],
     async run(args) {
       const quote = await api.quotes.send(requiredId(args, "quote_id"));
       return `${quote.number} is sent.`;
@@ -644,7 +704,12 @@ export const TOOLS: Record<string, ToolSpec> = {
   decline_quote: {
     describe: (args) =>
       `Record quote #${requiredId(args, "quote_id")} as declined.`,
-    invalidates: [["quotes"], ["deals"], ["dashboard"]],
+    invalidates: (args) => [
+      ["quotes"],
+      ["deals"],
+      ["dashboard"],
+      ["quote", requiredId(args, "quote_id")],
+    ],
     async run(args) {
       const quote = await api.quotes.decline(requiredId(args, "quote_id"));
       return `${quote.number} is declined.`;
@@ -653,7 +718,16 @@ export const TOOLS: Record<string, ToolSpec> = {
   accept_quote: {
     describe: (args) =>
       `Accept quote #${requiredId(args, "quote_id")}; it wins its deal.`,
-    invalidates: [["quotes"], ["deals"], ["dashboard"]],
+    // An accept runs the stage move, which writes the timeline entry — the
+    // app's own accept refreshes activities for exactly that reason — and
+    // the open quote page is keyed ["quote", quoteId].
+    invalidates: (args) => [
+      ["quotes"],
+      ["deals"],
+      ["dashboard"],
+      ["activities"],
+      ["quote", requiredId(args, "quote_id")],
+    ],
     async run(args) {
       const quote = await api.quotes.accept(requiredId(args, "quote_id"));
       return `${quote.number} is accepted.`;
@@ -671,10 +745,15 @@ export const TOOLS: Record<string, ToolSpec> = {
     },
   },
   save_organization: {
-    describe: (args) =>
-      args.organization_id === undefined
-        ? `Create an organization named "${requiredText(args, "name")}".`
-        : `Replace organization #${requiredId(args, "organization_id")} ("${requiredText(args, "name")}").`,
+    describe: (args) => {
+      // The same payload run sends: everything the API requires is checked
+      // here, before the confirmation (ToolSpec's promise).
+      const payload = organizationPayload(args);
+      const id = optionalId(args, "organization_id");
+      return id === null
+        ? `Create an organization named "${payload.name}".`
+        : `Replace organization #${id} ("${payload.name}").`;
+    },
     invalidates: [["organizations"], ["dashboard"]],
     async run(args) {
       const payload = organizationPayload(args);
@@ -687,10 +766,13 @@ export const TOOLS: Record<string, ToolSpec> = {
     },
   },
   save_contact: {
-    describe: (args) =>
-      args.contact_id === undefined
-        ? `Create a contact named "${requiredText(args, "name")}".`
-        : `Replace contact #${requiredId(args, "contact_id")} ("${requiredText(args, "name")}").`,
+    describe: (args) => {
+      const payload = contactPayload(args);
+      const id = optionalId(args, "contact_id");
+      return id === null
+        ? `Create a contact named "${payload.name}".`
+        : `Replace contact #${id} ("${payload.name}").`;
+    },
     invalidates: [["contacts"], ["dashboard"]],
     async run(args) {
       const payload = contactPayload(args);
@@ -703,10 +785,13 @@ export const TOOLS: Record<string, ToolSpec> = {
     },
   },
   save_deal: {
-    describe: (args) =>
-      args.deal_id === undefined
-        ? `Create a deal named "${requiredText(args, "name")}".`
-        : `Replace deal #${requiredId(args, "deal_id")} ("${requiredText(args, "name")}").`,
+    describe: (args) => {
+      const payload = dealPayload(args);
+      const id = optionalId(args, "deal_id");
+      return id === null
+        ? `Create a deal named "${payload.name}".`
+        : `Replace deal #${id} ("${payload.name}").`;
+    },
     // A deal save can move its stage, which writes the timeline entry, so
     // the activities list moves with the deals list and the dashboard.
     invalidates: [["deals"], ["activities"], ["dashboard"]],
@@ -721,10 +806,13 @@ export const TOOLS: Record<string, ToolSpec> = {
     },
   },
   save_product: {
-    describe: (args) =>
-      args.product_id === undefined
-        ? `Add a product named "${requiredText(args, "name")}" to the price list.`
-        : `Replace product #${requiredId(args, "product_id")} ("${requiredText(args, "name")}").`,
+    describe: (args) => {
+      const payload = productPayload(args);
+      const id = optionalId(args, "product_id");
+      return id === null
+        ? `Add a product named "${payload.name}" to the price list.`
+        : `Replace product #${id} ("${payload.name}").`;
+    },
     invalidates: [["products"], ["dashboard"]],
     async run(args) {
       const payload = productPayload(args);
@@ -880,15 +968,22 @@ export function useCopilot(): CopilotConversation {
   async function takeTurn(): Promise<void> {
     try {
       const reply = await turn(messagesRef.current);
-      push(reply.message);
       const calls = reply.message.tool_calls ?? [];
-      if (calls.length === 0) {
-        stop();
-        return;
+      if (calls.length > 0) {
+        roundsRef.current += 1;
+        if (roundsRef.current > MAX_ROUNDS) {
+          // The reply never enters the conversation: its calls would go
+          // unanswered, and a conversation with an unanswered call is one
+          // the model's API rejects — with a sentence that reads as a
+          // network fault, on every question after it. The cap sentence
+          // alone ends the question (plan, the panel's shape).
+          push({ role: "assistant", content: ROUND_CAP });
+          stop();
+          return;
+        }
       }
-      roundsRef.current += 1;
-      if (roundsRef.current > MAX_ROUNDS) {
-        push({ role: "assistant", content: ROUND_CAP });
+      push(reply.message);
+      if (calls.length === 0) {
         stop();
         return;
       }
@@ -906,10 +1001,16 @@ export function useCopilot(): CopilotConversation {
       const call = queueRef.current[0];
       const spec = TOOLS[call.name];
       if (spec === undefined) {
+        const [current, ...rest] = queueRef.current;
         queueRef.current = [];
-        push(resultOf(call, unknownTool(call.name), true));
-        // The panel holds no such handler, so the exchange stops with its
-        // plain words rather than another guess (copilot decision 3).
+        // Answer every call this reply made — the refusal for the one the
+        // panel holds no handler for, a plain "not run" for the rest — so
+        // the conversation keeps the shape the model's API requires, while
+        // the exchange still stops here (copilot decision 3).
+        push(resultOf(current, unknownTool(current.name), true));
+        for (const queued of rest) {
+          push(resultOf(queued, NOT_RUN, true));
+        }
         stop();
         return;
       }
@@ -971,7 +1072,7 @@ export function useCopilot(): CopilotConversation {
         const result = await spec.run(call.arguments);
         push(resultOf(call, result));
         await Promise.all(
-          (spec.invalidates ?? []).map((queryKey) =>
+          keysOf(spec, call.arguments).map((queryKey) =>
             queryClient.invalidateQueries({ queryKey }),
           ),
         );
@@ -979,7 +1080,13 @@ export function useCopilot(): CopilotConversation {
       } catch (cause) {
         // A write that ran and failed ends the turn: no retry, no next
         // model turn, the API's sentence on the step (copilot decision 2).
+        // The calls behind it in the same reply never ran, and each needs
+        // its result before any later question can be asked of the model.
         push(resultOf(call, messageOf(cause), true));
+        for (const queued of queueRef.current) {
+          push(resultOf(queued, NOT_RUN, true));
+        }
+        queueRef.current = [];
         stop();
       }
     })();

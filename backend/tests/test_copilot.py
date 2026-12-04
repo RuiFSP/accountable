@@ -11,6 +11,7 @@ from urllib.error import HTTPError, URLError
 
 import pytest
 from app import auth, copilot
+from app.routes.copilot import NOT_RUN
 from sqlalchemy import create_engine
 
 FIRST_MESSAGE = "Which deals are closing this month?"
@@ -193,6 +194,114 @@ def test_a_tool_result_that_names_no_call_is_refused(client):
 
     assert response.status_code == 400
     assert response.json() == {"detail": "A tool result must name the call it answers."}
+
+
+def test_a_tool_call_without_a_result_is_answered_before_the_model_sees_it(
+    keyed, monkeypatch
+):
+    """A stopped turn's history is healed rather than forwarded: an
+    unanswered call is a conversation OpenAI-compatible APIs reject with a
+    400 the panel would read as a network fault (review finding 1)."""
+    model = StandInModel()
+    monkeypatch.setattr(copilot, "urlopen", model)
+
+    response = keyed.post(
+        "/api/copilot",
+        json={
+            "messages": [
+                {"role": "user", "content": "Move both deals"},
+                {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": "call_1",
+                            "name": "move_deal",
+                            "arguments": {"deal_id": 1, "stage": "Won"},
+                        },
+                        {
+                            "id": "call_2",
+                            "name": "move_deal",
+                            "arguments": {"deal_id": 2, "stage": "Won"},
+                        },
+                    ],
+                },
+                {
+                    "role": "tool",
+                    "name": "move_deal",
+                    "tool_call_id": "call_1",
+                    "content": "Moved.",
+                },
+            ]
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    sent = outbound(model)["messages"]
+    assert [message["role"] for message in sent] == [
+        "system",
+        "user",
+        "assistant",
+        "tool",
+        "tool",
+    ]
+    assert sent[3]["tool_call_id"] == "call_1"
+    assert sent[4] == {
+        "role": "tool",
+        "name": "move_deal",
+        "tool_call_id": "call_2",
+        "content": NOT_RUN,
+    }
+
+
+def test_an_unanswered_reply_gets_its_results_between_two_assistant_messages(
+    keyed, monkeypatch
+):
+    """The round cap's old shape — a reply with calls followed straight by
+    the cap sentence — is answered in between, never sent as it stood."""
+    model = StandInModel()
+    monkeypatch.setattr(copilot, "urlopen", model)
+
+    response = keyed.post(
+        "/api/copilot",
+        json={
+            "messages": [
+                {"role": "user", "content": "Move both deals"},
+                {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": "call_1",
+                            "name": "move_deal",
+                            "arguments": {"deal_id": 1, "stage": "Won"},
+                        }
+                    ],
+                },
+                {
+                    "role": "assistant",
+                    "content": "I could not finish that in a few steps.",
+                },
+            ]
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    sent = outbound(model)["messages"]
+    assert [message["role"] for message in sent] == [
+        "system",
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+    ]
+    assert sent[3] == {
+        "role": "tool",
+        "name": "move_deal",
+        "tool_call_id": "call_1",
+        "content": NOT_RUN,
+    }
+    assert sent[4]["content"] == "I could not finish that in a few steps."
 
 
 def test_the_next_turn_asks_the_model_settings_saved(keyed, monkeypatch):

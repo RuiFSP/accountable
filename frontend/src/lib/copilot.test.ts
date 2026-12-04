@@ -2,7 +2,11 @@
  * refusing bad arguments in plain words, the page's day where the model may
  * leave one out, and each write's invalidation list as the plan has it. */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  type QueryKey,
+} from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +16,7 @@ import {
   api,
   type Activity,
   type Bill,
+  type Contact,
   type Deal,
   type Invoice,
   type InvoiceDetail,
@@ -19,7 +24,14 @@ import {
 import { invoicesApi } from "../api/invoices";
 import { turn } from "../api/copilot";
 import { datetimeLocalNow, isoToday } from "./dates";
-import { DECLINED, MAX_ROUNDS, ROUND_CAP, TOOLS, useCopilot } from "./copilot";
+import {
+  DECLINED,
+  MAX_ROUNDS,
+  ROUND_CAP,
+  TOOLS,
+  useCopilot,
+  type ToolArgs,
+} from "./copilot";
 
 vi.mock("../api/client", () => ({
   api: {
@@ -134,6 +146,16 @@ const activity: Activity = {
   happened_at: "2026-11-10T09:00",
   follow_up_date: null,
   done: false,
+};
+
+const newContact: Contact = {
+  id: 3,
+  name: "Bob",
+  email: null,
+  phone: null,
+  job_title: null,
+  organization_id: null,
+  status: "lead",
 };
 
 beforeEach(() => {
@@ -480,6 +502,80 @@ describe("the writes", () => {
     expect(invoicesApi.recordPayment).not.toHaveBeenCalled();
   });
 
+  it("refuses a save before the confirmation for everything the API requires", () => {
+    // Describe builds the same payload run sends, so anything the API would
+    // refuse is caught here — before the user is asked to confirm (the
+    // ToolSpec promise; review finding 2).
+    expect(() => TOOLS.save_deal.describe?.({ name: "New deal" })).toThrow(
+      "An organization needs its organization_id.",
+    );
+    expect(() =>
+      TOOLS.save_deal.describe?.({ name: "New deal", organization_id: 7 }),
+    ).toThrow("A deal needs a value in whole cents.");
+    expect(() =>
+      TOOLS.save_deal.describe?.({
+        name: "New deal",
+        organization_id: 7,
+        value_cents: 100_000,
+      }),
+    ).toThrow("A deal needs a probability from 0 to 100.");
+    expect(() => TOOLS.save_product.describe?.({ name: "Widget" })).toThrow(
+      "A product needs a price in whole cents.",
+    );
+    expect(() =>
+      TOOLS.save_contact.describe?.({ name: "Bob", status: "maybe" }),
+    ).toThrow('Unknown status "maybe".');
+    expect(api.contacts.create).not.toHaveBeenCalled();
+    expect(api.deals.create).not.toHaveBeenCalled();
+    expect(api.products.create).not.toHaveBeenCalled();
+  });
+
+  it("takes the API's own defaults for the fields the schema marks optional", async () => {
+    vi.mocked(api.contacts.create).mockResolvedValue(newContact);
+    vi.mocked(api.deals.create).mockResolvedValue(deal);
+
+    // save_contact {name} is valid per the schema the server sends and per
+    // the API: ContactIn defaults the status to a lead, so this call
+    // mirrors the API instead of refusing a call it accepts (copilot.md,
+    // the same call the app's own pages make).
+    expect(TOOLS.save_contact.describe?.({ name: "Bob" })).toBe(
+      'Create a contact named "Bob".',
+    );
+    await TOOLS.save_contact.run({ name: "Bob" });
+    expect(api.contacts.create).toHaveBeenCalledWith({
+      name: "Bob",
+      email: null,
+      phone: null,
+      job_title: null,
+      organization_id: null,
+      status: "lead",
+    });
+
+    // DealIn defaults the stage to New for the same reason.
+    expect(
+      TOOLS.save_deal.describe?.({
+        name: "New deal",
+        organization_id: 7,
+        value_cents: 100_000,
+        probability: 10,
+      }),
+    ).toBe('Create a deal named "New deal".');
+    await TOOLS.save_deal.run({
+      name: "New deal",
+      organization_id: 7,
+      value_cents: 100_000,
+      probability: 10,
+    });
+    expect(api.deals.create).toHaveBeenCalledWith(
+      expect.objectContaining({ stage: "New" }),
+    );
+
+    // A value outside the fixed list still refuses, before the confirmation.
+    await expect(
+      TOOLS.save_contact.run({ name: "Bob", status: "maybe" }),
+    ).rejects.toThrow('Unknown status "maybe".');
+  });
+
   it("fills the page's day where the model may leave one out", async () => {
     vi.mocked(api.bills.markPaid).mockResolvedValue(bill);
     vi.mocked(api.activities.create).mockResolvedValue(activity);
@@ -521,67 +617,78 @@ describe("the writes", () => {
     );
   });
 
-  it("declares each write's invalidation list exactly as the plan has it", () => {
-    expect(TOOLS.move_deal.invalidates).toEqual([
+  /** The keys one write declares: a fixed list, or one worked out from the
+   * call's own arguments — the record's page key (review finding 3). */
+  function keysFor(name: string, args: ToolArgs = {}): QueryKey[] {
+    const declared = TOOLS[name].invalidates;
+    return typeof declared === "function" ? declared(args) : (declared ?? []);
+  }
+
+  it("declares each write's invalidation set as the app's own paths settle it", () => {
+    expect(keysFor("move_deal")).toEqual([
       ["deals"],
       ["activities"],
       ["dashboard"],
     ]);
-    expect(TOOLS.create_activity.invalidates).toEqual([
+    expect(keysFor("create_activity")).toEqual([["activities"], ["dashboard"]]);
+    // The bill's own page is keyed ["bill", billId], which the "bills"
+    // prefix does not match (review finding 3).
+    expect(keysFor("mark_bill_paid", { bill_id: 3 })).toEqual([
+      ["bills"],
+      ["dashboard"],
+      ["entries"],
+      ["bill", 3],
+    ]);
+    expect(keysFor("mark_bill_unpaid", { bill_id: 3 })).toEqual([
+      ["bills"],
+      ["dashboard"],
+      ["entries"],
+      ["bill", 3],
+    ]);
+    // The invoice page's own payment path (money/Invoice.tsx): the open
+    // invoice's document is keyed ["invoice", invoiceId] and the deal list
+    // moves with a recorded payment.
+    const paymentKeys = [
+      ["invoice", 9],
+      ["invoices"],
+      ["deals"],
+      ["dashboard"],
+      ["entries"],
+    ];
+    expect(keysFor("record_payment", { invoice_id: 9 })).toEqual(paymentKeys);
+    expect(keysFor("delete_payment", { invoice_id: 9 })).toEqual(paymentKeys);
+    // The open quote page is keyed ["quote", quoteId], which "quotes" does
+    // not match (money/Quote.tsx).
+    const quoteKeys = [["quotes"], ["deals"], ["dashboard"], ["quote", 2]];
+    expect(keysFor("send_quote", { quote_id: 2 })).toEqual(quoteKeys);
+    expect(keysFor("decline_quote", { quote_id: 2 })).toEqual(quoteKeys);
+    // An accept runs the stage move, which writes the timeline entry — the
+    // app's own accept refreshes activities for exactly that reason.
+    expect(keysFor("accept_quote", { quote_id: 2 })).toEqual([
+      ["quotes"],
+      ["deals"],
+      ["dashboard"],
       ["activities"],
-      ["dashboard"],
+      ["quote", 2],
     ]);
-    expect(TOOLS.mark_bill_paid.invalidates).toEqual([
-      ["bills"],
-      ["dashboard"],
-      ["entries"],
-    ]);
-    expect(TOOLS.mark_bill_unpaid.invalidates).toEqual([
-      ["bills"],
-      ["dashboard"],
-      ["entries"],
-    ]);
-    expect(TOOLS.record_payment.invalidates).toEqual([
-      ["invoices"],
-      ["entries"],
-      ["dashboard"],
-    ]);
-    expect(TOOLS.delete_payment.invalidates).toEqual([
-      ["invoices"],
-      ["entries"],
-      ["dashboard"],
-    ]);
-    for (const name of ["send_quote", "decline_quote", "accept_quote"]) {
-      expect(TOOLS[name].invalidates).toEqual([
-        ["quotes"],
-        ["deals"],
-        ["dashboard"],
-      ]);
-    }
-    expect(TOOLS.create_invoice_from_deal.invalidates).toEqual([
+    expect(keysFor("create_invoice_from_deal")).toEqual([
       ["invoices"],
       ["deals"],
       ["quotes"],
     ]);
     // A deal save can move the stage, which writes the timeline entry, so
     // the activities list settles with the deals list and the dashboard.
-    expect(TOOLS.save_deal.invalidates).toEqual([
+    expect(keysFor("save_deal")).toEqual([
       ["deals"],
       ["activities"],
       ["dashboard"],
     ]);
-    expect(TOOLS.save_organization.invalidates).toEqual([
+    expect(keysFor("save_organization")).toEqual([
       ["organizations"],
       ["dashboard"],
     ]);
-    expect(TOOLS.save_contact.invalidates).toEqual([
-      ["contacts"],
-      ["dashboard"],
-    ]);
-    expect(TOOLS.save_product.invalidates).toEqual([
-      ["products"],
-      ["dashboard"],
-    ]);
+    expect(keysFor("save_contact")).toEqual([["contacts"], ["dashboard"]]);
+    expect(keysFor("save_product")).toEqual([["products"], ["dashboard"]]);
 
     // Only a write declares keys: a read changes nothing to settle.
     for (const [name, spec] of Object.entries(TOOLS)) {

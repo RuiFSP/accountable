@@ -21,6 +21,7 @@ NO_SYSTEM = (
     "A system message is not part of the conversation: the Copilot brings its own."
 )
 NO_CALL = "A tool result must name the call it answers."
+NOT_RUN = "Not run: the turn stopped here."
 
 
 class ToolCallIn(BaseModel):
@@ -50,10 +51,49 @@ def turn(payload: TurnIn, request: Request) -> dict:
         model = documents.current_settings(connection)["copilot_model"]
     messages = [
         {"role": "system", "content": copilot.system_prompt()},
-        *[message.model_dump(exclude_none=True) for message in payload.messages],
+        *_answered(payload.messages),
     ]
     reply = copilot.ask(messages, model, request.app.state.settings.openrouter_api_key)
     return {"message": reply}
+
+
+def _answered(messages: list[MessageIn]) -> list[dict]:
+    """The conversation with every tool call answered, as the chat contract
+    requires.
+
+    A stopped turn can leave a call without its result — and a conversation
+    with an unanswered call is one OpenAI-compatible APIs reject with a 400
+    the panel would read as a network fault, on every question after it.
+    Rather than forward a shape that cannot be asked, the route fills the
+    gaps with a plain "not run" of its own; the panel shows the same
+    sentence on its steps, so what the model reads matches what the user saw.
+    """
+    answered: list[dict] = []
+    index = 0
+    while index < len(messages):
+        message = messages[index]
+        answered.append(message.model_dump(exclude_none=True))
+        index += 1
+        if message.role != "assistant" or not message.tool_calls:
+            continue
+        wanted = [call.id for call in message.tool_calls]
+        names = {call.id: call.name for call in message.tool_calls}
+        while index < len(messages) and messages[index].role == "tool":
+            result = messages[index]
+            answered.append(result.model_dump(exclude_none=True))
+            if result.tool_call_id in wanted:
+                wanted.remove(result.tool_call_id)
+            index += 1
+        for missing in wanted:
+            answered.append(
+                {
+                    "role": "tool",
+                    "name": names.get(missing, ""),
+                    "tool_call_id": missing,
+                    "content": NOT_RUN,
+                }
+            )
+    return answered
 
 
 def _checked(messages: list[MessageIn]) -> None:

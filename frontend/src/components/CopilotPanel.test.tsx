@@ -14,11 +14,18 @@ import {
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { turn, type CopilotReply } from "../api/copilot";
-import { api, type Deal, type StageMoveResult } from "../api/client";
+import { turn, type CopilotMessage, type CopilotReply } from "../api/copilot";
+import {
+  api,
+  type Deal,
+  type InvoiceDetail,
+  type StageMoveResult,
+} from "../api/client";
+import { invoicesApi } from "../api/invoices";
 import { AppRoutes } from "../routes";
 import {
   MAX_ROUNDS,
+  NOT_RUN,
   ROUND_CAP,
   useCopilot,
   type CopilotConversation,
@@ -101,6 +108,32 @@ const moveResult = {
   },
 } as StageMoveResult;
 
+const invoiceDetail: InvoiceDetail = {
+  id: 9,
+  number: "INV-0009",
+  deal_id: 5,
+  quote_id: null,
+  organization_id: 7,
+  deal_name: "Store rollout",
+  organization_name: "Northwind Traders",
+  status: "issued",
+  issue_date: "2026-05-04",
+  due_date: "2026-06-03",
+  subtotal_cents: 100_000,
+  tax_label: "Sales tax",
+  tax_rate_thousandths: 8875,
+  tax_cents: 8_875,
+  total_cents: 108_875,
+  paid_cents: 5_000,
+  balance_cents: 103_875,
+  bill_to_name: null,
+  bill_to_address: null,
+  bill_to_contact_name: null,
+  bill_to_contact_email: null,
+  lines: [],
+  payments: [],
+};
+
 function Panel({ onClose }: { onClose: () => void }) {
   const conversation: CopilotConversation = useCopilot();
   return <CopilotPanel conversation={conversation} onClose={onClose} />;
@@ -138,6 +171,42 @@ function toolTurn(name: string, args: Record<string, unknown>, id = "call_1") {
       tool_calls: [{ id, name, arguments: args }],
     },
   };
+}
+
+/** The chat contract every posted turn must hold for the model's API to
+ * accept it: each tool call gets its result before the conversation moves
+ * on, and no two assistant messages sit in a row (review finding 1). */
+function contractProblem(messages: CopilotMessage[]): string | null {
+  const pending = new Set<string>();
+  let previous: string | null = null;
+  for (const message of messages) {
+    if (message.role === "tool") {
+      if (!message.tool_call_id || !pending.delete(message.tool_call_id)) {
+        return `a result for a call that was never made: ${message.tool_call_id}`;
+      }
+      previous = "tool";
+      continue;
+    }
+    if (pending.size > 0) {
+      return `calls with no result: ${[...pending].join(", ")}`;
+    }
+    if (message.role === "assistant" && previous === "assistant") {
+      return "two assistant messages in a row";
+    }
+    for (const call of message.tool_calls ?? []) {
+      pending.add(call.id);
+    }
+    previous = message.role;
+  }
+  return pending.size > 0
+    ? `calls with no result: ${[...pending].join(", ")}`
+    : null;
+}
+
+/** The conversation the panel posted with its most recent turn. */
+function lastPosted(): CopilotMessage[] {
+  const calls = vi.mocked(turn).mock.calls;
+  return calls[calls.length - 1][0];
 }
 
 afterEach(cleanup);
@@ -230,8 +299,17 @@ describe("the panel's conversation", () => {
     expect(turn).toHaveBeenCalledTimes(1);
   });
 
-  it("answers plainly for a tool name it does not hold", async () => {
-    vi.mocked(turn).mockResolvedValueOnce(toolTurn("delete_everything", {}));
+  it("answers plainly for a tool name it does not hold, and leaves a conversation the model accepts", async () => {
+    vi.mocked(turn).mockResolvedValueOnce({
+      message: {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          { id: "call_1", name: "delete_everything", arguments: {} },
+          { id: "call_2", name: "list_deals", arguments: {} },
+        ],
+      },
+    });
     renderPanel();
 
     ask("Delete everything");
@@ -239,12 +317,22 @@ describe("the panel's conversation", () => {
     await screen.findByText(
       'I have no tool called "delete_everything", so I can\'t do that.',
     );
-    // The exchange stops there: one turn, and no write at all.
+    // Every call in the reply gets its result — the refusal for the one
+    // with no handler, "not run" for the one behind it — and the exchange
+    // stops there: one turn, and no write at all (copilot decision 3).
+    expect(screen.getByText(NOT_RUN)).toBeTruthy();
     expect(turn).toHaveBeenCalledTimes(1);
     expect(api.deals.move).not.toHaveBeenCalled();
+
+    // The next question is posted with a history in which every call has
+    // its result, so the model's API accepts it (review finding 1).
+    vi.mocked(turn).mockResolvedValue(turnReply("One thing at a time."));
+    ask("Then just the deals.");
+    await screen.findByText("One thing at a time.");
+    expect(contractProblem(lastPosted())).toBeNull();
   });
 
-  it("ends at the round cap with its plain sentence", async () => {
+  it("ends at the round cap with its plain sentence, and stays askable", async () => {
     vi.mocked(turn).mockResolvedValue(toolTurn("list_deals", {}));
     vi.mocked(api.deals.list).mockResolvedValue([]);
     renderPanel();
@@ -254,6 +342,14 @@ describe("the panel's conversation", () => {
     await screen.findByText(ROUND_CAP);
     expect(turn).toHaveBeenCalledTimes(MAX_ROUNDS + 1);
     expect(screen.queryByText("Loading…")).toBeNull();
+
+    // The cap never stores a reply's calls without their results: the next
+    // question goes out with a history the model's API accepts (the cap's
+    // old shape did not — review finding 1).
+    vi.mocked(turn).mockResolvedValue(turnReply("A fresh answer."));
+    ask("And with fewer steps?");
+    await screen.findByText("A fresh answer.");
+    expect(contractProblem(lastPosted())).toBeNull();
   });
 });
 
@@ -286,6 +382,35 @@ describe("one confirmation per write", () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["dashboard"] });
   });
 
+  it("settles the record's own page key when the write names one", async () => {
+    vi.mocked(turn)
+      .mockResolvedValueOnce(
+        toolTurn("record_payment", {
+          invoice_id: 9,
+          amount_cents: 5_000,
+          paid_on: "2026-12-03",
+          method: "card",
+        }),
+      )
+      .mockResolvedValueOnce(turnReply("Recorded."));
+    vi.mocked(invoicesApi.recordPayment).mockResolvedValue(invoiceDetail);
+    const { queryClient } = renderPanel();
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+
+    ask("Record $50 on invoice 9");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
+
+    await screen.findByText("Recorded.");
+    expect(invoicesApi.recordPayment).toHaveBeenCalledTimes(1);
+    // The invoice page is keyed ["invoice", invoiceId], which the list keys
+    // alone do not match: the keys worked out from the call settle it too
+    // (review finding 3).
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["invoice", 9] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["invoices"] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["deals"] });
+  });
+
   it("records a decline without calling the write, and the talk goes on", async () => {
     vi.mocked(turn)
       .mockResolvedValueOnce(
@@ -309,9 +434,20 @@ describe("one confirmation per write", () => {
   });
 
   it("stops the turn with the API's sentence when a confirmed write fails", async () => {
-    vi.mocked(turn).mockResolvedValueOnce(
-      toolTurn("move_deal", { deal_id: 999, stage: "Won" }),
-    );
+    vi.mocked(turn).mockResolvedValueOnce({
+      message: {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          {
+            id: "call_1",
+            name: "move_deal",
+            arguments: { deal_id: 999, stage: "Won" },
+          },
+          { id: "call_2", name: "list_deals", arguments: {} },
+        ],
+      },
+    });
     vi.mocked(api.deals.move).mockRejectedValue(new Error("Deal not found."));
     renderPanel();
 
@@ -320,12 +456,20 @@ describe("one confirmation per write", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
 
     expect(await screen.findByText("Deal not found.")).toBeTruthy();
-    // No retry and no next turn: the sentence is on the step and stops here.
+    // The call behind the failed one never ran and says so; no retry and no
+    // next turn: the sentence is on the step and stops here.
+    expect(screen.getByText(NOT_RUN)).toBeTruthy();
     expect(turn).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull();
     expect(
       screen.getByText("move_deal").closest(".copilot-step-failed"),
     ).toBeTruthy();
+
+    // The next question carries a history in which every call has a result.
+    vi.mocked(turn).mockResolvedValue(turnReply("Nothing else was run."));
+    ask("And the other call?");
+    await screen.findByText("Nothing else was run.");
+    expect(contractProblem(lastPosted())).toBeNull();
   });
 
   it("refuses a write with bad arguments and lets the model try again", async () => {
