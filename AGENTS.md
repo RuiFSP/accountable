@@ -26,7 +26,7 @@ A count or coverage figure written into `docs/` — test totals, coverage percen
 
 ## Every write settles on the server's copy
 
-After a successful write, invalidate every query key its result changes — the record's list, the panels that show it, the dashboard — so the refetch puts what the server stored on the screen. Firing the request and dropping the reply leaves the row on the optimistic value and `updated_by` stale; the reply is the only proof of what was stored. This has broken twice: the deal update that left `["activities"]` unrefreshed, so the delete dialog listed one activity fewer than the server held (2026-11-14), and bills' Mark paid and Mark unpaid, which refreshed nothing (2026-11-27).
+After a successful write, invalidate every query key its result changes — the record's list, the panels that show it, the dashboard — so the refetch puts what the server stored on the screen. Firing the request and dropping the reply leaves the row on the optimistic value and `updated_by` stale; the reply is the only proof of what was stored. This has broken three times: the deal update that left `["activities"]` unrefreshed, so the delete dialog listed one activity fewer than the server held (2026-11-14); bills' Mark paid and Mark unpaid, which refreshed nothing (2026-11-27); and the Copilot's payments, quote actions and bill marks, which declared lists that missed each page's own key — `["invoices"]` doesn't match `["invoice", id]` — while their tests asserted the declared lists verbatim and pinned the gap (2026-12-04, found by the review, not the gate).
 
 ## Spec before plan
 

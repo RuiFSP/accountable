@@ -20,6 +20,7 @@ A sales CRM for a small team, on the web — the everyday CRM essentials done we
 - **Team sign-in** — Supabase Auth with email and password; every record shows who added it and who last changed it.
 - **Company settings** — the team's own details in one page: name, address, email and phone, tax label and rate, payment terms, and quote and invoice prefixes, with who last changed them.
 - **Search** — one search box in the top bar across organizations, contacts, deals and active products, plus the search box on each table.
+- **Copilot** — a button in the top bar opens a panel over whatever page is behind it: a question or request in plain English is worked out by calling the app's own API through tools, each tool shown as it goes, and answered in one piece. It reads the CRM and the books, and makes the everyday changes the app allows — each behind its own confirmation — as the signed-in user; the model comes from OpenRouter and is named in company settings.
 - **Light, dark and system** — the theme follows the device or your choice, remembered across visits; dark mode meets WCAG AA.
 - **Safe deletes** — a confirmation lists exactly what a delete will cascade to, with counts and names, before anything is removed.
 
@@ -99,9 +100,9 @@ See [docs/specs/running.md](docs/specs/running.md) for both ways to run it.
 
 ## Where it stands
 
-Done and reviewed: the CRM MVP (accepted), multi-user sign-in on Supabase with attribution and search, products, company settings, light/dark/system themes, quotes, invoices and payments, bills, quote-to-invoice, the double-entry books with profit and loss, the journal, aged balances and the balance sheet, the cash flow chart, the quality harness (pre-commit hooks, turn-end checks, CI on every push) and the app deployed to Render.
+Done and reviewed: the CRM MVP (accepted), multi-user sign-in on Supabase with attribution and search, products, company settings, light/dark/system themes, quotes, invoices and payments, bills, quote-to-invoice, the double-entry books with profit and loss, the journal, aged balances and the balance sheet, the cash flow chart, the Copilot, the quality harness (pre-commit hooks, turn-end checks, CI on every push) and the app deployed to Render.
 
-Next: the pieces deliberately left out for now — roles and permissions, mobile layout, AI features, integrations, currencies other than USD, tags, custom fields, import/export. The full list is in [docs/spec.md](docs/spec.md); the running log is [docs/STATUS.md](docs/STATUS.md).
+Next: the pieces deliberately left out for now — roles and permissions, mobile layout, AI features beyond the Copilot, integrations, currencies other than USD, tags, custom fields, import/export. The full list is in [docs/spec.md](docs/spec.md); the running log is [docs/STATUS.md](docs/STATUS.md).
 
 ## Acknowledgements
 
