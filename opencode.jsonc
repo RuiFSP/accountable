@@ -6,6 +6,14 @@
     { "action": "shell", "resource": "npm *", "effect": "allow" },
     { "action": "read", "resource": "*.env", "effect": "deny" },
   ],
+  "mcp": {
+    "servers": {
+      "supabase": {
+        "type": "remote",
+        "url": "https://mcp.supabase.com/mcp?project_ref=gzjcownxyvdyzuymsjxg&read_only=true&features=docs%2Caccount%2Cdatabase%2Cdebugging%2Cdevelopment%2Cfunctions%2Cbranching%2Cfeedback%2Cnotebooks",
+      },
+    },
+  },
   // Agent hooks: turn-end `check:quick` + .env protection — see plugins/hooks/.
   "plugins": [
     {
